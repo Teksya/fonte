@@ -137,3 +137,13 @@ test('the sign-in pages draw one of the photos at random, credited, and only on 
     assert.match(first, /fonte:auth-photo/);
     assert.equal(authAside({ scopes: [Dashboard] }), null);
 });
+
+test('the password reset page answers in French, whether or not the account exists', async () => {
+    const { RequestPasswordReset } = await import('@navette-js/panels');
+    await livewire(RequestPasswordReset).fillForm({ email: 'nobody@account.test' }).call('request')
+        .assertNotified('Lien envoyé, si ce compte existe');
+    const { frenchNotificationText } = await import('../src/notificationsFr.ts');
+    assert.equal(frenchNotificationText('Your password has been reset.'), 'Ton mot de passe a été changé');
+    assert.equal(frenchNotificationText('Please try again in 42 seconds.'), 'Réessaie dans 42 secondes.');
+    assert.equal(frenchNotificationText('Séance enregistrée'), 'Séance enregistrée', 'the app\'s own texts are left alone');
+});

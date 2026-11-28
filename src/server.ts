@@ -77,13 +77,16 @@ app.use('/admin', (req, res) => res.redirect(301, '/app' + (req.url === '/' ? ''
 // Any other URL: the 404 page of the first panel.
 if (panels[0]) app.use(panelNotFound(panels[0]));
 
-const port = Number(process.env.PORT ?? 3000);
+// PORT from .env, else the port a hosting panel gives (Pterodactyl, Pelican: SERVER_PORT), else 3000.
+const port = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
+// 127.0.0.1 behind a reverse proxy on the same machine; 0.0.0.0 in a container reached from outside.
+const host = process.env.HOST || '127.0.0.1';
 // The coach writes the weekly review on Sunday evening.
 scheduleWeeklyReviews();
 // A copy of the whole database every day (database/backups/auto-YYYYMMDD.sqlite, last 14 kept).
 scheduleDatabaseBackups();
 
-app.listen(port, '127.0.0.1', () => {
+app.listen(port, host, () => {
     console.log(`\n  ${process.env.APP_NAME ?? 'Navette'} is running:`);
-    console.log(`  App  http://127.0.0.1:${port}/app`);
+    console.log(`  App  http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}/app`);
 });

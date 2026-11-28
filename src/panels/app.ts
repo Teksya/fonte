@@ -5,6 +5,8 @@ import { Select } from '@navette-js/forms';
 import { db } from '../database.ts';
 import { appMailer } from '../mail.ts';
 import { authAside, authFooter, authIcon, FonteLogin } from '../auth.ts';
+// Navette's notifications written in English in its code, put in French.
+import '../notificationsFr.ts';
 import { notificationStore } from '../aiAccess.ts';
 import { FonteRegister } from '../register.ts';
 import { users } from '../users.ts';

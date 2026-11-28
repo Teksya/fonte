@@ -95,20 +95,32 @@ Quelques règles du projet :
 
 ## 📦 Mise en ligne
 
-L'application est un seul processus Node.js qui écoute sur `127.0.0.1` : il faut un reverse proxy devant (Caddy ou nginx), qui gère le HTTPS et le nom de domaine. Sans HTTPS, pas d'installation sur le téléphone ni de notifications.
+L'application est un seul processus Node.js, qui écoute par défaut sur `127.0.0.1` : il faut un reverse proxy devant (Caddy ou nginx), qui gère le HTTPS et le nom de domaine. Sans HTTPS, pas d'installation sur le téléphone ni de notifications.
 
 ```bash
 npm ci
 NODE_ENV=production npm start
 ```
 
-Les migrations se lancent toutes seules au démarrage. Les variables de `.env` :
+Les migrations se lancent toutes seules au démarrage. Il n'y a pas de build : Node 24 exécute le TypeScript directement, donc pas de `ts-node`, et pas de `node src/server.ts` sans `--env-file` (c'est `npm start` qui le passe).
+
+### 🦖 Sur un panneau Pterodactyl ou Pelican
+
+Prends une image Node.js **24** (par exemple `ghcr.io/parkervcp/yolks:nodejs_24`), et remplace la commande de démarrage de l'egg par :
+
+```bash
+if [[ -d .git ]] && [[ {{AUTO_UPDATE}} == "1" ]]; then git pull; fi; /usr/local/bin/npm ci --omit=dev; NODE_ENV=production /usr/local/bin/npm start
+```
+
+Dans le `.env` du serveur (il n'est pas dans Git : crée-le à la main dans `/home/container`), mets `HOST=0.0.0.0` et laisse `PORT` vide : l'application prend alors le port attribué par le panneau (`SERVER_PORT`). `TRUST_PROXY=1` si un reverse proxy fait le HTTPS devant.
+
+Les variables de `.env` :
 
 | Variable | Rôle |
 | --- | --- |
 | `APP_NAME`, `APP_URL` | Le nom affiché, et l'adresse publique en `https://` (liens des e-mails, agenda) |
 | `APP_KEY` | Clé secrète des sessions et des liens signés : longue, aléatoire, jamais partagée |
-| `PORT`, `TRUST_PROXY` | Le port local, et `1` derrière le reverse proxy (cookies sécurisés, vraie adresse des visiteurs) |
+| `HOST`, `PORT`, `TRUST_PROXY` | L'adresse d'écoute (`127.0.0.1`, ou `0.0.0.0` dans un conteneur), le port (vide : celui du panneau, `SERVER_PORT`), et `1` derrière le reverse proxy (cookies sécurisés, vraie adresse des visiteurs) |
 | `DB_CONNECTION`, `DB_DATABASE` | La base SQLite |
 | `SMTP_URL`, `MAIL_FROM` | L'envoi réel des e-mails ; vide, ils sont écrits dans `MAIL_LOG` |
 | `COACH_API_KEY`, `COACH_MODEL` | La clé de l'API Claude (sans elle, pas de coach) et le modèle (`claude-opus-5-5` par défaut) |
