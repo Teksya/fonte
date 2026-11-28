@@ -83,6 +83,7 @@ export function privacyPage(): string {
 <tr><td>Entraînement</td><td>Séances, séries, charges, répétitions, ressenti, notes, records, programmes, exercices.</td></tr>
 <tr><td>Santé</td><td>Poids, mensurations, photos de progression, journal alimentaire (calories, protéines, glucides, lipides), besoins calculés, allergies et préférences alimentaires.</td></tr>
 <tr><td>Coach IA</td><td>Tes messages, ses réponses, ses bilans, ce qu'il retient de toi, le nombre de demandes et de jetons utilisés par jour (pour les limites d'usage).</td></tr>
+<tr><td>Profil public</td><td>Seulement si tu l'actives : pseudo, nom affiché, bio, photo de profil, et les parties que tu choisis de montrer.</td></tr>
 <tr><td>Technique</td><td>Les appareils abonnés aux notifications de fin de repos, les cookies et le stockage local décrits plus bas.</td></tr>
 </table>
 <p>Le poids, les mensurations, les photos et le journal alimentaire sont des <strong>données de santé</strong> au sens de l'article 9 du RGPD.</p>
@@ -93,13 +94,14 @@ export function privacyPage(): string {
 <tr><td>Créer et gérer ton compte, enregistrer tes séances, calculer tes progrès et tes besoins, te proposer les charges suivantes.</td><td>Exécution du contrat (les <a href="/conditions">conditions d'utilisation</a>), article 6.1.b.</td></tr>
 <tr><td>Garder et traiter tes données de santé (poids, mensurations, photos, alimentation).</td><td>Ton consentement explicite, donné à l'inscription (articles 6.1.a et 9.2.a). Tu peux le retirer à tout moment en supprimant ton compte.</td></tr>
 <tr><td>Le coach IA : conversation, bilans, estimations de repas, plans de repas.</td><td>Ton consentement : le coach n'est activé qu'à ta demande, et se coupe dans Réglages.</td></tr>
+<tr><td>Le profil public : une page visible sans compte par toute personne qui a le lien.</td><td>Ton consentement : il est privé par défaut, tu choisis ce qu'il montre et tu le désactives quand tu veux (page Profil public).</td></tr>
 <tr><td>Les notifications de fin de repos.</td><td>Ton consentement, donné quand tu les actives sur ton appareil.</td></tr>
 <tr><td>Sécurité : limite des tentatives de connexion, vérification de l'adresse e-mail, limites d'usage de l'IA, sauvegardes.</td><td>Intérêt légitime de l'éditeur à protéger le service et ses utilisateurs (article 6.1.f).</td></tr>
 </table>
 <p>Aucune donnée n'est vendue, louée ni utilisée pour de la publicité ou du profilage commercial. Aucune décision produisant des effets juridiques n'est prise de façon automatisée : les calculs et les conseils du coach sont des indications que tu restes libre de suivre.</p>
 
 <h2>4. Destinataires et sous-traitants</h2>
-<p>Tes données ne sont visibles que par toi. L'éditeur, en tant qu'administrateur technique, peut y accéder uniquement pour assurer le fonctionnement et la sécurité du service, ou à ta demande.</p>
+<p>Tes données ne sont visibles que par toi, sauf ce que tu montres sur ton profil public si tu l'actives : il est alors visible par toute personne qui a le lien, sans compte. Il n'est pas proposé aux moteurs de recherche, et n'affiche jamais ton e-mail, ton poids, tes mensurations, tes photos de progression ni ton alimentation. L'éditeur, en tant qu'administrateur technique, peut y accéder uniquement pour assurer le fonctionnement et la sécurité du service, ou à ta demande.</p>
 <table>
 <tr><th>Qui</th><th>Ce qu'il reçoit</th><th>Où</th></tr>
 <tr><td>Hébergement : ${field('HOST_NAME')}</td><td>Toutes les données, stockées sur le serveur.</td><td>France</td></tr>

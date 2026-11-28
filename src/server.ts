@@ -15,6 +15,7 @@ import { calendarFeed } from './calendar.ts';
 import { withUser } from './context.ts';
 import { ensureCatalog } from './accounts.ts';
 import { api } from './api.ts';
+import { avatars, avatarVisible, publicProfilePage } from './publicProfile.ts';
 
 const key = process.env.APP_KEY;
 if (!key) throw new Error('APP_KEY is missing: start the server with `npm run dev` (it reads .env), or copy .env.example to .env and set APP_KEY.');
@@ -59,6 +60,14 @@ for (const panel of panels) {
 }
 // Progress photos: signed URL + signed-in owner of the photo.
 app.use('/photos', async (req, res, next) => { if (await ownsPhoto(req.path)) next(); else res.status(404).send('Not found'); }, photos.serve());
+// Profile photos: only those of a public profile (or of the signed-in account), with a signed URL.
+app.use('/avatars', async (req, res, next) => { if (await avatarVisible(req.path)) next(); else res.status(404).send('Not found'); }, avatars.serve());
+// Public profiles, without sign-in: /u/<pseudo>, only when the account made it public.
+app.get('/u/:slug', async (req, res, next) => {
+    const page = await publicProfilePage(String(req.params.slug));
+    if (!page) { next(); return; }
+    res.type('html').set('Cache-Control', 'no-cache').send(page);
+});
 // Calendar subscription (Google, Apple, Outlook): /calendar/<secret>.ics, no login (the secret designates the account).
 app.get('/calendar/:file', async (req, res) => {
     const userId = await userOfCalendarToken(String(req.params.file).replace(/\.ics$/, ''));

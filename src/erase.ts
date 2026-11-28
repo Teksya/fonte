@@ -6,6 +6,7 @@ import { BACKUP_DIR } from './backup.ts';
 import { db } from './database.ts';
 import { photos } from './photos.ts';
 import { forgetSettings } from './settings.ts';
+import { deleteAvatar, getPublicProfile } from './publicProfile.ts';
 
 /** Every table holding personal data, children before parents. A test checks that no table with a user_id is missing. */
 export const USER_TABLES = [
@@ -28,6 +29,7 @@ export async function deleteAccount(userId: number): Promise<void> {
     const blocker = await deletionBlocker(userId);
     if (blocker) throw new Error(blocker);
     const files: string[] = await db('body_metrics').where('user_id', userId).whereNotNull('photo').pluck('photo');
+    const avatar = (await getPublicProfile(userId)).avatar;
     await db.transaction(async (trx) => {
         for (const table of USER_TABLES) await trx(table).where('user_id', userId).delete();
         await trx('notifications').where('notifiable_id', userId).delete();
@@ -36,6 +38,7 @@ export async function deleteAccount(userId: number): Promise<void> {
     for (const file of files) {
         try { photos.delete(file); } catch (error) { console.error('Photo non supprimée :', file, error); }
     }
+    if (avatar) deleteAvatar(avatar);
     // Copies of the account made before a restore (src/backup.ts) go with it.
     try {
         for (const file of readdirSync(BACKUP_DIR)) if (file.startsWith(`user-${userId}-`)) rmSync(join(BACKUP_DIR, file), { force: true });
