@@ -1,6 +1,7 @@
 // Archiving, restoring and deleting routines and workouts. Used by the pages and by the AI coach (after the user confirms).
 import { db, mine, own } from './database.ts';
 import { now } from './gym.ts';
+import { logPastWorkout, type PastWorkout } from './pastWorkout.ts';
 
 export async function archiveRoutines(ids: number[]): Promise<number> {
     if (!ids.length) return 0;
@@ -70,8 +71,8 @@ export async function resetProfile(): Promise<number> {
 
 // ---------- Actions asked by the coach, run once the user confirms ----------
 
-export type CoachActionKind = 'archive_routines' | 'delete_routines' | 'archive_workouts' | 'delete_workouts' | 'fresh_start' | 'reset_profile';
-export type CoachActionPayload = { routineIds?: number[]; workoutIds?: number[] };
+export type CoachActionKind = 'archive_routines' | 'delete_routines' | 'archive_workouts' | 'delete_workouts' | 'fresh_start' | 'reset_profile' | 'log_workout';
+export type CoachActionPayload = { routineIds?: number[]; workoutIds?: number[]; workout?: PastWorkout };
 
 export const DESTRUCTIVE: CoachActionKind[] = ['delete_routines', 'delete_workouts', 'reset_profile'];
 
@@ -88,6 +89,7 @@ export async function runCoachAction(id: number): Promise<{ status: string; resu
         case 'delete_workouts': result = `${await deleteWorkouts(payload.workoutIds ?? [])} séance(s) de l'historique supprimée(s).`; break;
         case 'fresh_start': { const r = await freshStart(); result = `Nouveau départ : ${r.routines} séance(s) type et ${r.workouts} séance(s) archivées.`; break; }
         case 'reset_profile': result = `${await resetProfile()} information(s) du profil effacée(s).`; break;
+        case 'log_workout': result = await logPastWorkout(payload.workout!); break;
         default: throw new Error('Action inconnue');
     }
     await mine('coach_actions').where('id', id).update({ status: 'done', result });

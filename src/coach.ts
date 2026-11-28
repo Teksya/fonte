@@ -12,6 +12,7 @@ import { nutritionSnapshot } from './nutrition.ts';
 import { parseReview, REVIEW_SCHEMA } from './review.ts';
 import { EQUIPMENT, MUSCLES, now, shortDate } from './gym.ts';
 import { setsPerMuscle, stalledExercises } from './stats.ts';
+import { describePastWorkout, pastWorkoutProblem, type PastWorkout } from './pastWorkout.ts';
 
 const MODEL = process.env.COACH_MODEL ?? 'claude-opus-5-5';
 // Server-side fallback: if the model declines a request, the API retries it on a fallback model in the same call.
@@ -42,6 +43,7 @@ Principes :
 - Débutant ou mouvement non maîtrisé (« je ne sais pas faire de tractions, de squat… ») : propose une progression concrète vers le mouvement (version assistée, négatives, machine guidée, variante plus simple qui travaille les mêmes muscles), explique en une phrase pourquoi, et note le mouvement à apprendre dans le profil (clé « mouvements à apprendre »). Si une variante n'existe pas dans l'application, cherche-la avec search_exercise_database puis crée-la avec create_exercise (consignes en français et photo). Pour l'appliquer aux programmes existants, utilise replace_exercise_in_routines.
 - Préfère les exercices de niveau Débutant pour un débutant, et des exercices dont il a le matériel.
 - Nettoyage (« supprime tout », « repars de zéro », « archive mes anciennes séances ») : utilise request_cleanup. Rien n'est exécuté tant que l'utilisateur n'a pas cliqué « Confirmer » sous ton message : dis-lui exactement ce qui sera fait et qu'il doit confirmer, ne dis jamais que c'est fait. Propose l'archivage (réversible) plutôt que la suppression, sauf s'il demande explicitement de supprimer définitivement. Pour un nouveau départ complet, utilise l'action fresh_start. Pour revenir en arrière, restore_routines remet des séances types archivées dans la rotation.
+- Séance faite sans l'application (oubliée, notée sur papier, « ajoute mes séances de la semaine ») : appelle log_past_workout une fois par séance, avec chaque série telle qu'il l'a donnée. N'invente ni charge ni répétition : s'il manque des chiffres, demande-les avant. Rien n'est enregistré avant qu'il clique « Confirmer » : ne dis jamais que c'est fait. N'enregistre pas ces séances seulement dans le profil.
 - Pendant une séance en cours (bloc « Séance en cours » des données) : réponds très court (60 mots), concret, pour quelqu'un entre deux séries. Si un exercice pose problème (douleur, machine prise, trop dur), adapte la séance en cours avec replace_in_current_workout, add_to_current_workout ou remove_from_current_workout, et dis ce que tu as changé.
 - Tu n'es pas médecin. En cas de douleur articulaire, douleur aiguë, malaise ou symptôme inhabituel, dis d'arrêter l'exercice concerné et de consulter un professionnel de santé ; propose des alternatives sans douleur. Ne donne pas de conseils sur les produits dopants.
 
@@ -396,12 +398,14 @@ const KIND_LABELS: Record<CoachActionKind, string> = {
     delete_workouts: 'Supprimer définitivement des séances de l\'historique',
     fresh_start: 'Nouveau départ : archiver toutes les séances types et tout l\'historique',
     reset_profile: 'Effacer le profil connu du coach',
+    log_workout: 'Ajouter une séance à l\'historique',
 };
 
 export async function actionsOf(ids: number[]): Promise<CoachAction[]> {
     if (!ids.length) return [];
     const rows: Row[] = await mine('coach_actions').whereIn('id', ids).orderBy('id');
-    return rows.map((row) => ({ id: row.id, summary: row.summary, status: row.status, result: row.result, danger: DESTRUCTIVE.includes(row.kind) }));
+    return rows.map((row) => ({ id: row.id, summary: row.summary, status: row.status, result: row.result, danger: DESTRUCTIVE.includes(row.kind), added: row.kind === 'log_workout',
+        title: DESTRUCTIVE.includes(row.kind) ? 'Suppression définitive' : row.kind === 'log_workout' ? 'Ajout à l\'historique' : 'Archivage (réversible)' }));
 }
 
 async function routineIdsFor(names: string[], archived: boolean): Promise<Row[]> {
@@ -461,6 +465,61 @@ const requestCleanup = betaTool({
         events.getStore()?.actions.push(Number(id));
         track('Confirmation demandée');
         return `Carte de confirmation affichée sous ta réponse : « ${summary} ». Rien n'est encore fait : dis à l'utilisateur de cliquer sur « Confirmer » s'il est d'accord.`;
+    },
+});
+
+const logPastWorkoutTool = betaTool({
+    name: 'log_past_workout',
+    description: 'Prépare l\'ajout à l\'historique d\'une séance déjà faite sans l\'application (oubliée, notée sur papier). Une séance par appel. Rien n\'est enregistré : une carte « Confirmer / Annuler » s\'affiche sous ta réponse avec le détail de chaque série, et l\'utilisateur décide.',
+    strict: true,
+    inputSchema: {
+        type: 'object',
+        properties: {
+            name: { type: 'string', description: 'Nom de la séance : Pull, Full Body A, Cardio…' },
+            date: { type: 'string', description: 'Jour de la séance, AAAA-MM-JJ (déduis-le de la date du jour pour « jeudi », « hier »).' },
+            start: { type: 'string', description: 'Heure de début HH:MM ; l\'heure habituelle de ses séances si elle n\'est pas donnée.' },
+            minutes: { type: 'integer', description: 'Durée totale en minutes, estimée si elle n\'est pas donnée.' },
+            notes: { type: 'string', description: 'Note de la séance (ressenti, essais ratés), ou chaîne vide.' },
+            exercises: {
+                type: 'array',
+                items: {
+                    type: 'object',
+                    properties: {
+                        exercise: { type: 'string', description: 'Reprends exactement un nom d\'exercice existant quand il convient.' },
+                        muscle: { type: 'string', enum: muscleKeys, description: 'Muscle principal (sert si l\'exercice est nouveau).' },
+                        kind: { type: 'string', enum: ['weight', 'bodyweight', 'assisted', 'time', 'cardio'], description: 'weight : weight = charge en kg, reps = répétitions. bodyweight : weight = lest (0 sans lest). assisted : weight = aide en kg. time : reps = secondes. cardio : weight = distance en km (null si inconnue), reps = minutes.' },
+                        sets: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    weight: { type: ['number', 'null'] },
+                                    reps: { type: ['integer', 'null'], description: 'Répétitions réussies ; un essai raté sans aucune répétition : 0.' },
+                                    rpe: { type: ['number', 'null'] },
+                                    warmup: { type: 'boolean' },
+                                },
+                                required: ['weight', 'reps', 'rpe', 'warmup'],
+                                additionalProperties: false,
+                            },
+                        },
+                    },
+                    required: ['exercise', 'muscle', 'kind', 'sets'],
+                    additionalProperties: false,
+                },
+            },
+        },
+        required: ['name', 'date', 'start', 'minutes', 'notes', 'exercises'],
+        additionalProperties: false,
+    },
+    run: async (input) => {
+        const workout = input as PastWorkout;
+        const problem = pastWorkoutProblem(workout);
+        if (problem) return `Rien de préparé : ${problem}`;
+        const summary = describePastWorkout(workout);
+        const [id] = await mine('coach_actions').insert({ kind: 'log_workout', payload: JSON.stringify({ workout }), summary, status: 'pending', created_at: now() });
+        events.getStore()?.actions.push(Number(id));
+        track('Confirmation demandée');
+        return `Carte de confirmation affichée sous ta réponse : « ${summary} ». Rien n'est encore enregistré : dis à l'utilisateur de vérifier les séries et de cliquer sur « Confirmer ».`;
     },
 });
 
@@ -563,7 +622,7 @@ function textOf(message: Anthropic.Beta.BetaMessage): string {
     return text || '(pas de réponse)';
 }
 
-export type CoachAction = { id: number; summary: string; status: string; result: string | null; danger: boolean };
+export type CoachAction = { id: number; summary: string; status: string; result: string | null; danger: boolean; added: boolean; title: string };
 export type CoachReply = { answer: string; events: string[]; actions: CoachAction[] };
 
 /** A message to send to the coach as soon as the chat opens (end of the onboarding): kept until then. */
@@ -612,7 +671,7 @@ async function runCoach(userText: string): Promise<string> {
             { type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } },
             { type: 'text', text: `# Données d'entraînement\n${await trainingSnapshot()}` },
         ],
-        tools: [getExerciseHistory, updateProfile, createRoutine, searchExerciseDatabase, createExercise, replaceInRoutines, requestCleanup, restoreRoutinesTool, replaceInWorkout, addToWorkout, removeFromWorkout],
+        tools: [getExerciseHistory, updateProfile, createRoutine, searchExerciseDatabase, createExercise, replaceInRoutines, requestCleanup, logPastWorkoutTool, restoreRoutinesTool, replaceInWorkout, addToWorkout, removeFromWorkout],
         // Tool calls per message are capped: each round trip costs a request.
         max_iterations: 8,
         messages,

@@ -11,7 +11,7 @@ import { db, mine, own } from '../../database.ts';
 // Navette (Heroicons) icons of the chat: no emoji.
 const ICONS = {
     coach: icon('o-chat-bubble-left-right', { size: 'md' }), user: icon('o-user', { size: 'md' }), check: icon('m-check', { size: 'sm' }),
-    warning: icon('o-exclamation-triangle', { size: 'sm' }), archive: icon('o-archive-box', { size: 'sm' }), stop: icon('m-stop', { size: 'sm' }),
+    warning: icon('o-exclamation-triangle', { size: 'sm' }), plus: icon('o-plus-circle', { size: 'sm' }), archive: icon('o-archive-box', { size: 'sm' }), stop: icon('m-stop', { size: 'sm' }),
     speaker: icon('o-speaker-wave', { size: 'sm' }), mic: icon('o-microphone', { size: 'sm' }), micButton: icon('o-microphone', { size: 'md' }), idea: icon('o-light-bulb', { size: 'md' }),
 };
 
@@ -238,7 +238,7 @@ export class ChatThread extends Component {
                     <div class="chat-bubble" x-show="m.role !== 'user'" x-html="m.html"></div>
                     <template x-for="a in (m.actions ?? [])" :key="a.id">
                         <div class="chat-action" :class="a.danger ? 'danger' : ''">
-                            <div class="chat-action-title chat-ico"><span x-show="a.danger">${ICONS.warning}</span><span x-show="!a.danger">${ICONS.archive}</span><span x-text="a.danger ? 'Suppression définitive' : 'Archivage (réversible)'"></span></div>
+                            <div class="chat-action-title chat-ico"><span x-show="a.danger">${ICONS.warning}</span><span x-show="a.added">${ICONS.plus}</span><span x-show="!a.danger && !a.added">${ICONS.archive}</span><span x-text="a.title"></span></div>
                             <div x-text="a.summary"></div>
                             <div class="chat-action-btns" x-show="a.status === 'pending'">
                                 <button type="button" class="ok" :disabled="acting !== null" x-on:click="decide(m, a, true)" x-text="a.danger ? 'Supprimer' : 'Confirmer'"></button>
