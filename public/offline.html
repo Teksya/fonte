@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<title>Séance hors ligne · Fonte</title>
+<style>
+:root { color-scheme: dark; --bg: #09090b; --card: #18181b; --line: #27272a; --muted: #a1a1aa; --text: #fafafa; --amber: #2563eb; --green: #16a34a; --red: #dc2626; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: env(safe-area-inset-top) 0 calc(6rem + env(safe-area-inset-bottom)); }
+header { padding: 1rem 1rem .5rem; }
+h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+.banner { margin: .5rem 1rem 1rem; padding: .75rem .9rem; border-radius: .9rem; background: rgb(245 158 11 / .12); border: 1px solid rgb(245 158 11 / .4); font-size: .9rem; }
+.banner.ok { background: rgb(22 163 74 / .12); border-color: rgb(22 163 74 / .45); }
+.card { margin: 0 1rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 1rem; padding: .9rem; }
+.card h2 { font-size: 1.05rem; margin: 0 0 .15rem; }
+.muted { color: var(--muted); font-size: .85rem; }
+.set { display: grid; grid-template-columns: 2.2rem 1fr 1fr 1fr 3rem; gap: .45rem; align-items: center; margin-top: .55rem; }
+.set label { font-size: .7rem; color: var(--muted); display: block; margin-bottom: .15rem; }
+input, select, textarea { width: 100%; min-width: 0; font: inherit; font-size: 16px; color: var(--text); background: #0f0f12; border: 1px solid var(--line); border-radius: .6rem; padding: .55rem .45rem; }
+.n { font-weight: 700; text-align: center; color: var(--muted); padding-top: 1rem; }
+.done-btn { height: 2.7rem; border-radius: .7rem; border: 1px solid var(--line); background: transparent; color: var(--text); font-size: 1.2rem; margin-top: 1rem; }
+.done-btn.on { background: var(--green); border-color: var(--green); }
+button.main { width: 100%; padding: .85rem; border-radius: .9rem; border: 0; background: var(--amber); color: #fff; font: inherit; font-weight: 700; }
+button.ghost { padding: .6rem .9rem; border-radius: .7rem; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; }
+.row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .7rem; }
+.rest { position: fixed; left: 0; right: 0; bottom: 0; padding: .8rem 1rem calc(.8rem + env(safe-area-inset-bottom)); background: #111827; border-top: 1px solid var(--line); display: none; align-items: center; justify-content: space-between; gap: .75rem; }
+.rest.show { display: flex; }
+.rest .clock { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rest.over { background: var(--green); }
+.empty { text-align: center; padding: 2rem 1rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+    <h1>Séance hors ligne</h1>
+    <div class="muted" id="subtitle"></div>
+</header>
+<div class="banner" id="status">Pas de réseau : tes séries sont gardées sur ce téléphone et envoyées dès que la connexion revient.</div>
+<main id="app"></main>
+<div class="rest" id="rest">
+    <div><div class="muted" id="rest-label">Repos</div><div class="clock" id="rest-clock">0:00</div></div>
+    <button class="ghost" type="button" id="rest-skip">Passer</button>
+</div>
+<script src="/offline.js"></script>
+</body>
+</html>

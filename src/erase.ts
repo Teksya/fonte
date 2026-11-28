@@ -1,0 +1,44 @@
+// Deleting an account and everything that belongs to it (right to erasure): every row carrying its user_id, its
+// notifications, its progress photos (files) and the account itself.
+import { readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { BACKUP_DIR } from './backup.ts';
+import { db } from './database.ts';
+import { photos } from './photos.ts';
+import { forgetSettings } from './settings.ts';
+
+/** Every table holding personal data, children before parents. A test checks that no table with a user_id is missing. */
+export const USER_TABLES = [
+    'workout_sets', 'routine_exercises', 'workouts', 'routines', 'exercises', 'body_metrics',
+    'coach_messages', 'coach_actions', 'coach_profile', 'weekly_reviews', 'user_settings', 'ai_usage',
+    'push_subscriptions', 'protein_entries', 'food_entries', 'security_keys',
+] as const;
+
+/** Why the account cannot be deleted, or null. The last administrator stays: nobody could manage the accounts anymore. */
+export async function deletionBlocker(userId: number): Promise<string | null> {
+    const user = await db('users').where('id', userId).first('role');
+    if (!user) return 'Compte introuvable.';
+    if (user.role === 'admin' && Number((await db('users').where('role', 'admin').count({ n: '*' }).first())?.n ?? 0) <= 1) {
+        return 'Tu es le seul administrateur : donne ce rôle à un autre compte avant de supprimer le tien.';
+    }
+    return null;
+}
+
+export async function deleteAccount(userId: number): Promise<void> {
+    const blocker = await deletionBlocker(userId);
+    if (blocker) throw new Error(blocker);
+    const files: string[] = await db('body_metrics').where('user_id', userId).whereNotNull('photo').pluck('photo');
+    await db.transaction(async (trx) => {
+        for (const table of USER_TABLES) await trx(table).where('user_id', userId).delete();
+        await trx('notifications').where('notifiable_id', userId).delete();
+        await trx('users').where('id', userId).delete();
+    });
+    for (const file of files) {
+        try { photos.delete(file); } catch (error) { console.error('Photo non supprimée :', file, error); }
+    }
+    // Copies of the account made before a restore (src/backup.ts) go with it.
+    try {
+        for (const file of readdirSync(BACKUP_DIR)) if (file.startsWith(`user-${userId}-`)) rmSync(join(BACKUP_DIR, file), { force: true });
+    } catch { /* no backup folder */ }
+    forgetSettings(userId);
+}
