@@ -4,4 +4,3 @@ database/*.sqlite*
 storage/
 database/backups/
 .claude/settings.local.json
-muscu/
