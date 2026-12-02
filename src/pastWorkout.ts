@@ -16,6 +16,43 @@ export function localToUtc(date: string, time: string): string {
     return new Date(guess.getTime() - (asZone - guess.getTime())).toISOString().slice(0, 19).replace('T', ' ');
 }
 
+const KINDS: PastExercise['kind'][] = ['weight', 'bodyweight', 'assisted', 'time', 'cardio'];
+const numberOrNull = (value: unknown) => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
+const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+/**
+ * The coach's input made safe: its tool is not "strict" (the API refuses a grammar this large next to the other tools),
+ * so every value is checked and converted here, and anything malformed becomes a message for the model.
+ */
+export function normalizePastWorkout(input: unknown): PastWorkout | string {
+    if (!input || typeof input !== 'object') return 'Entrée invalide.';
+    const raw = input as Record<string, unknown>;
+    if (!Array.isArray(raw.exercises)) return 'exercises doit être une liste.';
+    const exercises: PastExercise[] = [];
+    for (const item of raw.exercises.slice(0, 30)) {
+        if (!item || typeof item !== 'object') return 'Chaque exercice doit être un objet.';
+        const e = item as Record<string, unknown>;
+        const name = text(e.exercise, 120);
+        if (!name) return 'Un exercice n\'a pas de nom.';
+        const kind = KINDS.includes(e.kind as PastExercise['kind']) ? (e.kind as PastExercise['kind']) : 'weight';
+        if (!Array.isArray(e.sets)) return `sets de ${name} doit être une liste.`;
+        const sets: PastSet[] = e.sets.slice(0, 30).map((set) => {
+            const s = (set && typeof set === 'object' ? set : {}) as Record<string, unknown>;
+            const reps = numberOrNull(s.reps);
+            return { weight: numberOrNull(s.weight), reps: reps === null ? null : Math.max(0, Math.round(reps)), rpe: numberOrNull(s.rpe), warmup: s.warmup === true };
+        });
+        exercises.push({ exercise: name, muscle: text(e.muscle, 40), kind, sets });
+    }
+    return {
+        name: text(raw.name, 120) || 'Séance',
+        date: text(raw.date, 10),
+        start: text(raw.start, 5) || '18:00',
+        minutes: Math.round(Number(raw.minutes)) || 60,
+        notes: text(raw.notes, 1000),
+        exercises,
+    };
+}
+
 /** Why this workout cannot be added, or null. */
 export function pastWorkoutProblem(workout: PastWorkout): string | null {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(workout.date) || Number.isNaN(Date.parse(workout.date))) return 'date doit être au format AAAA-MM-JJ.';

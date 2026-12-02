@@ -7,7 +7,7 @@ import { withUser } from '../src/context.ts';
 import { ensureCatalog } from '../src/accounts.ts';
 import { loadSettings } from '../src/settings.ts';
 import { cancelCoachAction, runCoachAction } from '../src/cleanup.ts';
-import { describePastWorkout, localToUtc, pastWorkoutProblem, type PastWorkout } from '../src/pastWorkout.ts';
+import { describePastWorkout, localToUtc, normalizePastWorkout, pastWorkoutProblem, type PastWorkout } from '../src/pastWorkout.ts';
 
 let user: number;
 const pull = (extra: Partial<PastWorkout> = {}): PastWorkout => ({
@@ -43,6 +43,16 @@ test('a workout in the future or without sets is refused', () => {
     assert.match(pastWorkoutProblem(pull({ exercises: [] }))!, /Aucune série/);
     assert.match(pastWorkoutProblem(pull({ date: '26/11/2026' }))!, /AAAA-MM-JJ/);
     assert.equal(pastWorkoutProblem(pull()), null);
+});
+
+test('the input of the coach is checked and converted', () => {
+    assert.equal(normalizePastWorkout(null), 'Entrée invalide.');
+    assert.match(String(normalizePastWorkout({ exercises: 'non' })), /liste/);
+    const workout = normalizePastWorkout({ date: '2026-11-26', minutes: '45', exercises: [{ exercise: ' Curl ', muscle: 'biceps', kind: 'bizarre', sets: [{ weight: '12.5', reps: 9.6 }, null] }] }) as PastWorkout;
+    assert.equal(workout.name, 'Séance');
+    assert.equal(workout.start, '18:00');
+    assert.equal(workout.minutes, 45);
+    assert.deepEqual(workout.exercises[0], { exercise: 'Curl', muscle: 'biceps', kind: 'weight', sets: [{ weight: 12.5, reps: 10, rpe: null, warmup: false }, { weight: null, reps: null, rpe: null, warmup: false }] });
 });
 
 test('the card lists every set', () => {

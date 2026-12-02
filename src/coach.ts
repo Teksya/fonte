@@ -12,7 +12,7 @@ import { nutritionSnapshot } from './nutrition.ts';
 import { parseReview, REVIEW_SCHEMA } from './review.ts';
 import { EQUIPMENT, MUSCLES, now, shortDate } from './gym.ts';
 import { setsPerMuscle, stalledExercises } from './stats.ts';
-import { describePastWorkout, pastWorkoutProblem, type PastWorkout } from './pastWorkout.ts';
+import { describePastWorkout, normalizePastWorkout, pastWorkoutProblem } from './pastWorkout.ts';
 
 const MODEL = process.env.COACH_MODEL ?? 'claude-opus-5-5';
 // Server-side fallback: if the model declines a request, the API retries it on a fallback model in the same call.
@@ -471,7 +471,7 @@ const requestCleanup = betaTool({
 const logPastWorkoutTool = betaTool({
     name: 'log_past_workout',
     description: 'Prépare l\'ajout à l\'historique d\'une séance déjà faite sans l\'application (oubliée, notée sur papier). Une séance par appel. Rien n\'est enregistré : une carte « Confirmer / Annuler » s\'affiche sous ta réponse avec le détail de chaque série, et l\'utilisateur décide.',
-    strict: true,
+    strict: false,
     inputSchema: {
         type: 'object',
         properties: {
@@ -512,7 +512,8 @@ const logPastWorkoutTool = betaTool({
         additionalProperties: false,
     },
     run: async (input) => {
-        const workout = input as PastWorkout;
+        const workout = normalizePastWorkout(input);
+        if (typeof workout === 'string') return `Rien de préparé : ${workout}`;
         const problem = pastWorkoutProblem(workout);
         if (problem) return `Rien de préparé : ${problem}`;
         const summary = describePastWorkout(workout);
