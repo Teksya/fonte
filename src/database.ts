@@ -45,7 +45,7 @@ export async function migrate(): Promise<string[]> {
 }
 
 /** Tables of personal data: every row belongs to one user (`user_id`). */
-export const OWNED_TABLES = ['exercises', 'routines', 'routine_exercises', 'workouts', 'workout_sets', 'body_metrics', 'coach_messages', 'coach_actions', 'coach_profile', 'weekly_reviews', 'user_settings', 'protein_entries', 'food_entries'] as const;
+export const OWNED_TABLES = ['exercises', 'routines', 'routine_exercises', 'workouts', 'workout_sets', 'body_metrics', 'coach_messages', 'coach_actions', 'coach_profile', 'weekly_reviews', 'user_settings', 'protein_entries', 'food_entries', 'my_foods', 'recipes', 'recipe_items'] as const;
 type OwnedTable = (typeof OWNED_TABLES)[number];
 
 /** A query on the current user's rows only; its inserts are stamped with the current user (`user_id`). */

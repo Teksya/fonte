@@ -1,8 +1,7 @@
 // Nutrition page: the figures of the day against the needs, and the food log of the day.
 import { Action } from '@navette-js/actions';
 import { ObjectionAdapter } from '@navette-js/database';
-import { TextInput } from '@navette-js/forms';
-import { Select } from '@navette-js/forms';
+import { CheckboxList, DatePicker, Select, TextInput } from '@navette-js/forms';
 import { Notification, Stat, StatsOverviewWidget, TableWidget } from '@navette-js/panels';
 import { TextColumn, type Table } from '@navette-js/tables';
 import { uid } from '../../context.ts';
@@ -11,6 +10,7 @@ import { FoodEntry } from '../../models/gym.ts';
 import { dailyNeeds, dayTotals, deleteFood } from '../../nutrition.ts';
 import { today } from '../../protein.ts';
 import { mine } from '../../database.ts';
+import { addAgain, addChoice, amountOf, choiceLabel, copyDay, foodChoice, recentFoods, searchFoods, unitsFor } from '../../foods.ts';
 
 const fr = (n: number) => Math.round(n).toLocaleString('fr-FR');
 const left = (eaten: number, target: number | null, unit: string) => {
@@ -62,7 +62,7 @@ export class FoodLogTable extends TableWidget {
                 TextColumn.make<FoodEntry>('meal').label('Repas').badge().color('gray').placeholder('—')
                     .formatStateUsing(({ state }: any) => Meal.getLabel(String(state)) ?? String(state ?? '')),
                 TextColumn.make<FoodEntry>('label').label('Aliment').weight('medium').wrap()
-                    .description((record) => (record.estimated ? 'Estimé par l\'IA' : null)),
+                    .description((record) => (record.estimated ? 'Estimé par l\'IA' : (record as any).food_ref?.startsWith('ciqual:') ? 'Valeurs Ciqual' : null)),
                 TextColumn.make<FoodEntry>('kcal').label('kcal').fontFamily('mono').alignEnd().formatStateUsing(({ record }) => amount(record.kcal, '')),
                 TextColumn.make<FoodEntry>('protein').label('Protéines').fontFamily('mono').alignEnd().formatStateUsing(({ record }) => amount(record.protein, 'g')),
                 TextColumn.make<FoodEntry>('carbs').label('Glucides').fontFamily('mono').alignEnd().formatStateUsing(({ record }) => amount(record.carbs, 'g')),
@@ -104,4 +104,91 @@ export function foodFields() {
 export function currentMeal(date = new Date()): string {
     const hour = Number(new Intl.DateTimeFormat('fr-FR', { hour: 'numeric', hour12: false, timeZone: process.env.APP_TIMEZONE ?? 'Europe/Paris' }).format(date));
     return hour < 10 ? 'petit_dejeuner' : hour < 15 ? 'dejeuner' : hour < 18 ? 'collation' : 'diner';
+}
+
+const kcalOf = (v: { kcal: number | null; protein: number | null; carbs: number | null; fat: number | null }) =>
+    `${v.kcal === null ? '? kcal' : `${fr(v.kcal)} kcal`} · P ${v.protein === null ? '?' : fr(v.protein)} g · G ${v.carbs === null ? '?' : fr(v.carbs)} g · L ${v.fat === null ? '?' : fr(v.fat)} g`;
+
+/** "Ajouter un aliment": search the Ciqual table, own foods and recipes, pick a quantity in grams or in portions. */
+export function addFoodAction(done: () => void): Action {
+    return Action.make('addFood').label('Ajouter un aliment').icon('o-plus').color('primary')
+        .modalHeading('Ajouter un aliment')
+        .modalDescription('Cherche dans la table Ciqual de l\'Anses (3 500 aliments), dans tes aliments et dans tes recettes. Les valeurs sont calculées pour ta quantité.')
+        .schema([
+            Select.make('meal').label('Repas').options(Meal).searchable(false),
+            Select.make('food_ref').label('Aliment ou recette').required()
+                .placeholder('Tape « omelette », « riz cuit », « banane »…')
+                .getSearchResultsUsing((search: string) => searchFoods(search))
+                .getOptionLabelUsing((value: unknown) => choiceLabel(String(value)))
+                .live()
+                .afterStateUpdated(async ({ state, set }: any) => {
+                    const choice = state ? await foodChoice(String(state)) : null;
+                    if (!choice) return;
+                    // A recipe is counted in servings; a food with a usual portion in that portion; otherwise 100 g.
+                    if (choice.kind === 'recipe') { set('unit', 'serving'); set('quantity', 1); }
+                    else if (choice.portions.length) { set('unit', choice.portions[0].key); set('quantity', 1); }
+                    else { set('unit', 'g'); set('quantity', 100); }
+                }),
+            TextInput.make('quantity').label('Quantité').numeric().minValue(0.1).maxValue(5000).required().inputMode('decimal')
+                .live({ debounce: 400 })
+                .helperText(async ({ get }: any) => {
+                    const choice = get('food_ref') ? await foodChoice(String(get('food_ref'))) : null;
+                    if (!choice || !(Number(get('quantity')) > 0)) return 'Choisis un aliment pour voir ce qu\'il apporte.';
+                    return kcalOf(amountOf(choice, Number(get('quantity')), String(get('unit') ?? 'g')).values);
+                }),
+            Select.make('unit').label('Unité').required().searchable(false).selectablePlaceholder(false)
+                .options(async ({ get }: any) => {
+                    const choice = get('food_ref') ? await foodChoice(String(get('food_ref'))) : null;
+                    return choice ? unitsFor(choice) : { g: 'g' };
+                })
+                .live(),
+        ])
+        .fillForm(() => ({ meal: currentMeal(), unit: 'g', quantity: 100 }))
+        .modalSubmitActionLabel('Ajouter')
+        .action(async ({ data }: any) => {
+            try {
+                const added = await addChoice({ ref: String(data.food_ref), quantity: Number(data.quantity), unit: String(data.unit ?? 'g'), meal: data.meal || null });
+                Notification.make().success().title('Ajouté au journal').body(`${added.label} : ${kcalOf(added.values)}`).send();
+                done();
+            } catch (error) {
+                Notification.make().danger().title(error instanceof Error ? error.message : 'Ajout impossible').send();
+            }
+        });
+}
+
+/** "Récents": what was already eaten, added again in one go (same quantities and values). */
+export function recentAction(done: () => void, recents: Awaited<ReturnType<typeof recentFoods>>): Action {
+    return Action.make('recentFoods').label('Récents').icon('o-clock').color('gray')
+        .modalHeading('Remettre des aliments récents')
+        .modalDescription('Coche ce que tu as encore mangé : mêmes quantités, mêmes valeurs.')
+        .schema([
+            Select.make('meal').label('Repas').options(Meal).searchable(false).placeholder('Le même qu\'avant'),
+            CheckboxList.make('ids').hiddenLabel().required()
+                .options(Object.fromEntries(recents.map((row) => [String(row.id), `${row.label} · ${row.kcal === null ? '? kcal' : `${fr(row.kcal)} kcal`}`])))
+                .columns(1),
+        ])
+        .fillForm(() => ({ meal: currentMeal() }))
+        .modalSubmitActionLabel('Ajouter')
+        .action(async ({ data }: any) => {
+            const count = await addAgain((data.ids ?? []).map(Number), data.meal || null);
+            Notification.make().success().title(count > 1 ? `${count} aliments ajoutés` : 'Ajouté au journal').send();
+            done();
+        });
+}
+
+/** "Copier un jour": the same meals as another day (yesterday by default). */
+export function copyDayAction(done: () => void): Action {
+    return Action.make('copyDay').label('Copier un jour').icon('o-document-duplicate').color('gray')
+        .modalHeading('Copier les repas d\'un autre jour')
+        .schema([
+            DatePicker.make('from').label('Jour à copier').required().native().maxDate(today()),
+            CheckboxList.make('meals').label('Repas').options(Meal).columns(2).helperText('Rien de coché : toute la journée.'),
+        ])
+        .fillForm(() => ({ from: new Date(Date.now() - 86400000).toISOString().slice(0, 10), meals: [] }))
+        .modalSubmitActionLabel('Copier pour aujourd\'hui')
+        .action(async ({ data }: any) => {
+            const count = await copyDay(String(data.from).slice(0, 10), data.meals ?? []);
+            Notification.make()[count ? 'success' : 'warning']().title(count ? `${count} ligne(s) copiée(s)` : 'Rien à copier ce jour-là').send();
+            if (count) done();
+        });
 }

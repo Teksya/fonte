@@ -3,6 +3,9 @@ import { Model } from '@navette-js/database';
 import { currentUserId } from '../context.ts';
 import { now } from '../gym.ts';
 
+/** Same as searchable() of src/foods.ts (kept here so the models do not import the food module at load time). */
+const searchable = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/œ/g, 'oe').replace(/æ/g, 'ae').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
 const stampOwner = (row: any) => { if (row.user_id === undefined || row.user_id === null) row.user_id = currentUserId(); };
 
 abstract class Timestamped extends Model {
@@ -136,4 +139,65 @@ export class FoodEntry extends Model {
     declare fat: number | null;
     declare estimated: boolean;
     $beforeInsert(): void { (this as any).created_at ??= now(); stampOwner(this); }
+}
+
+/** A food added by the account, values per 100 g. */
+export class MyFood extends Timestamped {
+    static tableName = 'my_foods';
+    declare id: number;
+    declare name: string;
+    declare search: string;
+    declare kcal: number | null;
+    declare protein: number | null;
+    declare carbs: number | null;
+    declare fat: number | null;
+    declare portion_label: string | null;
+    declare portion_grams: number | null;
+    $beforeInsert(): void { super.$beforeInsert(); this.search = searchable(this.name ?? ''); }
+    $beforeUpdate(): void { super.$beforeUpdate(); if (this.name !== undefined) this.search = searchable(this.name); }
+}
+
+/** An ingredient of a recipe: a food and its quantity; the food's values per 100 g are copied when it is saved. */
+export class RecipeItem extends Model {
+    static tableName = 'recipe_items';
+    declare id: number;
+    declare recipe_id: number;
+    declare food_ref: string;
+    declare name: string;
+    declare grams: number;
+    declare kcal: number | null;
+    declare protein: number | null;
+    declare carbs: number | null;
+    declare fat: number | null;
+    declare sort: number;
+    private async copyValues(): Promise<void> {
+        if (this.food_ref === undefined) return;
+        const { foodChoice } = await import('../foods.ts');
+        const choice = this.food_ref.startsWith('recipe:') ? null : await foodChoice(this.food_ref);
+        if (!choice) throw new Error('Aliment introuvable dans la recette.');
+        Object.assign(this, { name: choice.name.slice(0, 250), ...choice.per100 });
+    }
+    async $beforeInsert(): Promise<void> { stampOwner(this); await this.copyValues(); }
+    async $beforeUpdate(): Promise<void> { await this.copyValues(); }
+}
+
+/** A recipe of the account: its ingredients, for a number of servings. */
+export class Recipe extends Timestamped {
+    static tableName = 'recipes';
+    declare id: number;
+    declare name: string;
+    declare search: string;
+    declare servings: number;
+    declare notes: string | null;
+    declare items?: RecipeItem[];
+    // Computed by the resource query.
+    declare item_count?: number;
+    $beforeInsert(): void { super.$beforeInsert(); this.search = searchable(this.name ?? ''); }
+    $beforeUpdate(): void { super.$beforeUpdate(); if (this.name !== undefined) this.search = searchable(this.name); }
+
+    static get relationMappings() {
+        return {
+            items: { relation: Model.HasManyRelation, modelClass: RecipeItem, join: { from: 'recipes.id', to: 'recipe_items.recipe_id' } },
+        };
+    }
 }

@@ -56,6 +56,7 @@ export function legalPage(): string {
 <p>Le nom ${app()}, le logo, les textes, les programmes d'entraînement et le code de l'application appartiennent à l'éditeur, sauf les éléments suivants, utilisés sous leur propre licence :</p>
 <ul>
 <li>Le modèle 3D du corps humain : Z-Anatomy / BodyParts3D, adapté par Gymmetry, sous licence Creative Commons BY-SA 4.0.</li>
+<li>Les valeurs nutritionnelles des aliments : table Ciqual de l'Anses, version 2025 (Anses. 2025. Table de composition nutritionnelle des aliments Ciqual), sous Licence Ouverte 2.0. Les portions courantes (un œuf, une tranche de pain) sont des repères de l'éditeur.</li>
 <li>Les photos et descriptions d'exercices de la base libre free-exercise-db, placée dans le domaine public par ses auteurs.</li>
 <li>Les photos des pages de connexion, sous licence Pexels : ${AUTH_PHOTOS.map((photo) => e(photo.author)).filter((name, index, all) => all.indexOf(name) === index).join(', ')}.</li>
 <li>Les composants logiciels libres (Navette, Three.js et leurs dépendances), sous leurs licences respectives.</li>

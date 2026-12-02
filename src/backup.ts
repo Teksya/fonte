@@ -10,7 +10,7 @@ const VERSION = 1;
 export const BACKUP_DIR = process.env.BACKUP_DIR ?? 'database/backups';
 
 /** Tables saved in a personal backup, parents before children. Coach confirmations in progress are not saved. */
-const TABLES = ['exercises', 'routines', 'routine_exercises', 'workouts', 'workout_sets', 'body_metrics', 'coach_messages', 'coach_profile', 'weekly_reviews', 'food_entries'] as const;
+const TABLES = ['exercises', 'routines', 'routine_exercises', 'workouts', 'workout_sets', 'body_metrics', 'coach_messages', 'coach_profile', 'weekly_reviews', 'my_foods', 'recipes', 'recipe_items', 'food_entries'] as const;
 /** Settings restored from a backup (the calendar link stays the current one, so subscribed calendars keep working). */
 const SETTINGS = ['ai_enabled', 'schedule', 'protein_goal', 'profile', 'onboarded', 'dashboard', 'nutrition', 'meal_plan'];
 
@@ -76,7 +76,23 @@ export async function restoreBackup(backup: Backup): Promise<{ workouts: number;
             await trx('workout_sets').insert({ ...clean(row), workout_id: workouts.get(row.workout_id), exercise_id: exercises.get(row.exercise_id) });
         }
         for (const row of rows('body_metrics')) await trx('body_metrics').insert({ ...clean(row), photo: row.photo && ownPhotos.has(row.photo) ? row.photo : null });
-        for (const table of ['coach_messages', 'food_entries'] as const) for (const row of rows(table)) await trx(table).insert(clean(row));
+        // Own foods and recipes: new ids, and the references to them ("mine:4", "recipe:2") follow.
+        const myFoods = new Map<number, number>(), recipes = new Map<number, number>();
+        for (const row of rows('my_foods')) myFoods.set(row.id, await insertId(trx, 'my_foods', clean(row)));
+        for (const row of rows('recipes')) recipes.set(row.id, await insertId(trx, 'recipes', clean(row)));
+        const ref = (value: unknown): string | null => {
+            const [kind, id] = String(value ?? '').split(':');
+            if (kind === 'ciqual') return String(value);
+            if (kind === 'mine' && myFoods.has(Number(id))) return `mine:${myFoods.get(Number(id))}`;
+            if (kind === 'recipe' && recipes.has(Number(id))) return `recipe:${recipes.get(Number(id))}`;
+            return null;
+        };
+        for (const row of rows('recipe_items')) {
+            if (!recipes.has(row.recipe_id)) continue;
+            await trx('recipe_items').insert({ ...clean(row), recipe_id: recipes.get(row.recipe_id), food_ref: ref(row.food_ref) ?? String(row.food_ref ?? 'inconnu') });
+        }
+        for (const row of rows('food_entries')) await trx('food_entries').insert({ ...clean(row), ...(row.food_ref !== undefined ? { food_ref: ref(row.food_ref) } : {}) });
+        for (const row of rows('coach_messages')) await trx('coach_messages').insert(clean(row));
         // Backups made before the food log: their protein entries become food entries.
         for (const row of rows('protein_entries')) await trx('food_entries').insert({ user_id: userId, date: row.date, label: row.label || 'Protéines', protein: row.grams, created_at: row.created_at });
         for (const table of ['coach_profile', 'weekly_reviews'] as const) for (const row of rows(table)) await trx(table).insert(clean(row));

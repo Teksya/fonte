@@ -12,7 +12,7 @@ import { deleteAvatar, getPublicProfile } from './publicProfile.ts';
 export const USER_TABLES = [
     'workout_sets', 'routine_exercises', 'workouts', 'routines', 'exercises', 'body_metrics',
     'coach_messages', 'coach_actions', 'coach_profile', 'weekly_reviews', 'user_settings', 'ai_usage',
-    'push_subscriptions', 'protein_entries', 'food_entries', 'security_keys',
+    'push_subscriptions', 'protein_entries', 'food_entries', 'recipe_items', 'recipes', 'my_foods', 'security_keys',
 ] as const;
 
 /** Why the account cannot be deleted, or null. The last administrator stays: nobody could manage the accounts anymore. */

@@ -11,7 +11,8 @@ import { getSchedule } from '../../settings.ts';
 import { addFood, AVERAGE_NEEDS, dailyNeeds, getNutritionPrefs, GOAL_ADJUSTMENT, setNutritionPrefs, type Needs, type NutritionPrefs } from '../../nutrition.ts';
 import { estimateHtml, estimateMeal, lastMealPlan, mealPlanHtml, planMeals, type MealPlan } from '../../nutritionAi.ts';
 import { AiLimitError } from '../../quota.ts';
-import { currentMeal, FoodLogTable, foodFields, NutritionToday } from '../widgets/NutritionWidgets.ts';
+import { addFoodAction, copyDayAction, currentMeal, FoodLogTable, foodFields, NutritionToday, recentAction } from '../widgets/NutritionWidgets.ts';
+import { recentFoods, type Recent } from '../../foods.ts';
 
 const fr = (n: number) => Math.round(n).toLocaleString('fr-FR');
 const aiError = (title: string, error: unknown) => {
@@ -30,10 +31,11 @@ export class Nutrition extends Page {
     _needs: Needs | null = null;
     _prefs: NutritionPrefs | null = null;
     _plan: MealPlan | null = null;
+    _recents: Recent[] = [];
 
     async boot(): Promise<void> {
         await super.boot();
-        [this._needs, this._prefs, this._plan] = await Promise.all([dailyNeeds(), getNutritionPrefs(), lastMealPlan()]);
+        [this._needs, this._prefs, this._plan, this._recents] = await Promise.all([dailyNeeds(), getNutritionPrefs(), lastMealPlan(), recentFoods()]);
     }
 
     async mount(): Promise<void> {
@@ -61,9 +63,11 @@ export class Nutrition extends Page {
     getHeaderActions(): Action[] {
         const ai = coachEnabled();
         return [
-            Action.make('addFood').label('Ajouter').icon('o-plus').color('primary')
-                .modalHeading('Ajouter au journal')
-                .modalDescription('Les valeurs sont sur l\'emballage (pour 100 g : fais le calcul pour ta portion), ou laisse l\'IA estimer un repas.')
+            addFoodAction(() => this.changed()),
+            ...(this._recents.length ? [recentAction(() => this.changed(), this._recents), copyDayAction(() => this.changed())] : []),
+            Action.make('manualFood').label('Saisie libre').icon('o-pencil').color('gray')
+                .modalHeading('Saisir des valeurs')
+                .modalDescription('Pour un produit dont tu lis l\'étiquette : les valeurs de ta portion (l\'emballage les donne souvent pour 100 g). Pour un produit que tu prends souvent, crée-le plutôt dans « Mes aliments ».')
                 .schema(foodFields())
                 .fillForm(() => ({ meal: currentMeal() }))
                 .modalSubmitActionLabel('Ajouter')

@@ -13,7 +13,7 @@ export class NutritionGuide extends Page {
     static title = 'Guide nutrition';
     static navigationIcon = 'o-book-open';
     static navigationGroup = 'Nutrition';
-    static navigationSort = 2;
+    static navigationSort = 4;
 
     _level: string | null = null;
 

@@ -87,7 +87,7 @@ test('the food log adds up the day, refuses an empty line, and the quick protein
 test('the nutrition page shows the day, the needs and the actions; the guide opens by level', async () => {
     await as(async () => {
         await livewire(Nutrition).assertOk().assertSee('Tes besoins').assertSee('Ajouter').assertSee('Repères moyens').assertSee(`${(1480).toLocaleString('fr-FR')} kcal`);
-        await livewire(Nutrition).mountAction('addFood').fillForm({ meal: 'diner', label: 'Omelette', kcal: 300, protein: 20 }).callMountedAction().assertHasNoFormErrors();
+        await livewire(Nutrition).mountAction('manualFood').fillForm({ meal: 'diner', label: 'Omelette', kcal: 300, protein: 20 }).callMountedAction().assertHasNoFormErrors();
         assert.equal((await mine('food_entries').where('label', 'Omelette').first('kcal')).kcal, 300);
         await livewire(NutritionGuide).assertOk().assertSee('Les protéines').assertSee('Pour aller plus loin').assertSee('Pas besoin');
         await profile({ first_name: 'Nina', level: 'avance' });
