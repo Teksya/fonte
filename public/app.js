@@ -140,3 +140,14 @@
         window.Livewire?.hook?.('commit', ({ succeed }) => succeed(() => { if (location.pathname.startsWith('/app/seance')) setTimeout(saveSnapshot, 300); }));
     });
 })();
+
+// ---------- Sidebar on the phone ----------
+// The sidebar's "open" state is kept in the browser: tapping a link left it open while the next page loaded, which then
+// opened with the sidebar shown before closing it. It is closed as soon as a link of the sidebar is tapped.
+document.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('.nv-main-sidebar a[href]') : null;
+    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (link.target === '_blank' || link.getAttribute('href').startsWith('#')) return;
+    const sidebar = window.Alpine?.store('sidebar');
+    if (sidebar?.isMobile && sidebar.isOpen) sidebar.close();
+}, true);

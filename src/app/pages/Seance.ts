@@ -85,6 +85,11 @@ export class Seance extends Page {
     restNext: string | null = null;
     /** Last answer of the coach asked from this page (Markdown). */
     coachAnswer: string | null = null;
+    /**
+     * The exercise tab shown ("e2" for the exercise at order 2). Kept on the server: saving a set or adding one renders
+     * the page again, and the tab stays the one the user picked. Comes from the browser: checked in formSchema().
+     */
+    exercise: string | null = null;
     _state: State | null = null;
 
     async boot(): Promise<void> {
@@ -99,6 +104,13 @@ export class Seance extends Page {
         // A brand-new account starts with the onboarding.
         if (!this.active && await needsOnboarding()) { this.redirect('/app/bienvenue'); return; }
         this.fillSets();
+        // Page opened again during a workout (phone unlocked, reload): back on the exercise of the last set, if it is
+        // not finished. Otherwise formSchema() opens the first unfinished exercise.
+        if (this.active) {
+            const last = await mine('workout_sets').where('workout_id', this.active.id).orderBy('id', 'desc').first('exercise_order');
+            const item = last ? this.active.exercises.find((x) => x.order === Number(last.exercise_order)) : null;
+            if (item && this.rows(item.order).filter((r) => r.done).length < item.target_sets) this.exercise = `e${item.order}`;
+        }
     }
 
     private get active() {
@@ -150,7 +162,10 @@ export class Seance extends Page {
     }
 
     private async reload(): Promise<void> {
+        const before = this.active?.id ?? null;
         this._state = await sessionState();
+        // Another workout (started, finished): its first unfinished exercise opens.
+        if ((this.active?.id ?? null) !== before) this.exercise = null;
         this.fillSets();
     }
 
@@ -176,6 +191,8 @@ export class Seance extends Page {
         const next = list[list.indexOf(item) + 1];
         if (item.superset && next?.superset === item.superset) {
             this.restUntil = null;
+            // A superset goes straight to the other exercise: its tab opens.
+            this.exercise = `e${next.order}`;
             Notification.make().info().title(`Enchaîne : ${next.name}`).send();
             return;
         }
@@ -224,11 +241,17 @@ export class Seance extends Page {
     formSchema(schema: Schema): Schema {
         const items = this.active?.exercises ?? [];
         if (!items.length) return schema.components([]);
-        const firstOpen = items.findIndex((item) => this.rows(item.order).filter((r) => r.done).length < item.target_sets);
+        const key = (item: Item) => `e${item.order}`;
+        // The tab the user picked stays open; the first unfinished exercise is only the starting point (or the fallback
+        // when the picked exercise was removed from the workout).
+        if (!items.some((item) => key(item) === this.exercise)) {
+            const firstOpen = items.find((item) => this.rows(item.order).filter((r) => r.done).length < item.target_sets) ?? items[0];
+            this.exercise = key(firstOpen);
+        }
         return schema.components([
             Tabs.make('Exercices')
-                .activeTab(firstOpen >= 0 ? firstOpen + 1 : 1)
-                .schema(items.map((item) => this.exerciseTab(item))),
+                .livewireProperty('exercise')
+                .schema(Object.fromEntries(items.map((item) => [key(item), this.exerciseTab(item)]))),
         ]);
     }
 
@@ -485,7 +508,7 @@ export class Seance extends Page {
                         .searchable(),
                 ])
                 .modalSubmitActionLabel('Ajouter')
-                .action(async ({ data }) => { if (this.active) { await addExercise(this.active.id, Number(data.exercise_id)); await this.reload(); } }),
+                .action(async ({ data }) => { if (this.active) { await addExercise(this.active.id, Number(data.exercise_id)); await this.reload(); const added = this.active?.exercises.at(-1); if (added) this.exercise = `e${added.order}`; } }),
             Action.make('finish').label('Terminer').icon('o-flag').color('success')
                 .modalHeading('Terminer la séance')
                 .modalDescription(coachEnabled() ? 'Le coach IA prépare le bilan de ta séance dans la foulée.' : null)
