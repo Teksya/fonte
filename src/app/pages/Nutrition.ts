@@ -9,7 +9,7 @@ import { DailyActivity, Diet, FoodBudget, Goal, Meal } from '../../enums.ts';
 import { shortDate } from '../../gym.ts';
 import { getSchedule } from '../../settings.ts';
 import { addFood, AVERAGE_NEEDS, dailyNeeds, getNutritionPrefs, GOAL_ADJUSTMENT, setNutritionPrefs, type Needs, type NutritionPrefs } from '../../nutrition.ts';
-import { estimateHtml, estimateMeal, lastMealPlan, mealPlanHtml, planMeals, type MealPlan } from '../../nutritionAi.ts';
+import { estimateHtml, estimateMeal, lastMealPlan, logEstimate, mealPlanHtml, planMeals, type MealPlan } from '../../nutritionAi.ts';
 import { AiLimitError } from '../../quota.ts';
 import { addFoodAction, copyDayAction, currentMeal, FoodLogTable, foodFields, NutritionToday, recentAction } from '../widgets/NutritionWidgets.ts';
 import { recentFoods, type Recent } from '../../foods.ts';
@@ -79,7 +79,7 @@ export class Nutrition extends Page {
             ...(ai ? [
                 Action.make('estimateFood').label('Estimer un repas').icon('o-sparkles').color('gray')
                     .modalHeading('Décris ton repas')
-                    .modalDescription('L\'IA estime les calories et les macronutriments, aliment par aliment. Plus tu donnes les quantités, plus c\'est juste.')
+                    .modalDescription('L\'IA reconnaît les aliments et leurs quantités, et prend les valeurs dans la table Ciqual de l\'Anses. Plus tu donnes les quantités, plus c\'est juste.')
                     .schema([
                         Select.make('meal').label('Repas').options(Meal).searchable(false),
                         Textarea.make('description').label('Ce que tu as mangé').required().rows(3).maxLength(600)
@@ -90,9 +90,10 @@ export class Nutrition extends Page {
                     .action(async ({ data }: any) => {
                         try {
                             const estimate = await estimateMeal(String(data.description));
-                            await addFood({ label: estimate.label, meal: data.meal, kcal: estimate.kcal, protein: estimate.protein, carbs: estimate.carbs, fat: estimate.fat, estimated: true });
+                            await logEstimate(estimate, data.meal || null);
+                            const guessed = estimate.items.filter((item) => item.source === 'estimate').length;
                             Notification.make().success().title(`${estimate.label} : ${fr(estimate.kcal)} kcal`)
-                                .body(`${estimateHtml(estimate)}<p style="margin-top:.5rem">Ajouté au journal, modifiable à tout moment.</p>`).duration(12000).send();
+                                .body(`${estimateHtml(estimate)}<p style="margin-top:.5rem">${guessed ? `${guessed} aliment(s) introuvable(s) dans la table, estimé(s) par l'IA. ` : 'Valeurs de la table Ciqual. '}Ajouté au journal, une ligne par aliment.</p>`).duration(12000).send();
                             this.changed();
                         } catch (error) { aiError('L\'IA n\'a pas pu estimer ce repas', error); }
                     }),

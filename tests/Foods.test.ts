@@ -111,6 +111,44 @@ test('own foods and recipes belong to their account; a recipe adds up its ingred
     });
 });
 
+test('the AI only picks foods and weights: the figures come from the table, its own guess only when nothing matches', async () => {
+    const { estimateHtml, figuresOf, logEstimate } = await import('../src/nutritionAi.ts');
+    const { searchForAi } = await import('../src/foods.ts');
+    await as(ana, async () => {
+        const lines = await searchForAi('oeuf dur');
+        assert.match(lines, /^ciqual:22010 \| Oeuf dur \| 134 kcal, P 13\.5 g, G 0\.52 g, L 8\.62 g \/ 100 g \| portions : 1 œuf = 50 g/m);
+        assert.match(await searchForAi('zzzz'), /Rien trouvé/);
+        const recipe = await db('recipes').where('user_id', ana).first('id');
+        const whey = await db('my_foods').where('user_id', ana).first('id');
+        const estimate = await figuresOf({
+            label: 'Petit-déj', note: null,
+            items: [
+                // The model's own numbers are ignored when the food is in the table.
+                { food: '2 œufs durs', ref: 'ciqual:22010', grams: 100, kcal_100g: 999, protein_100g: 99, carbs_100g: 99, fat_100g: 99 },
+                { food: 'mon omelette', ref: `recipe:${recipe.id}`, grams: 105, kcal_100g: null, protein_100g: null, carbs_100g: null, fat_100g: null },
+                { food: 'shaker', ref: `mine:${whey.id}`, grams: 30, kcal_100g: null, protein_100g: null, carbs_100g: null, fat_100g: null },
+                { food: 'Gâteau de mamie', ref: null, grams: 80, kcal_100g: 400, protein_100g: 5, carbs_100g: 50, fat_100g: 20 },
+                { food: 'Rien', ref: 'ciqual:22010', grams: 0, kcal_100g: null, protein_100g: null, carbs_100g: null, fat_100g: null },
+            ],
+        }, 'repas');
+        assert.deepEqual(estimate.items.map((item) => item.source), ['ciqual', 'recipe', 'mine', 'estimate']);
+        assert.deepEqual([estimate.items[0].kcal, estimate.items[2].kcal, estimate.items[3].kcal], [134, 114, 320]);
+        assert.ok(Math.abs(estimate.items[1].kcal - (await recipeTotals(recipe.id))!.total.kcal!) <= 1, 'the whole recipe');
+        assert.equal(estimate.kcal, estimate.items.reduce((sum, item) => sum + item.kcal, 0), 'totals are the sum, computed here');
+        assert.match(estimateHtml(estimate), /Ciqual.*ta recette.*ton aliment.*estimé/s);
+        assert.equal(await logEstimate(estimate, 'petit_dejeuner', '2026-12-04'), 4);
+        const rows = await db('food_entries').where({ user_id: ana, date: '2026-12-04' }).orderBy('id');
+        assert.deepEqual(rows.map((row: any) => [row.label, Boolean(row.estimated), row.food_ref]), [
+            ['Oeuf dur, 100 g', false, 'ciqual:22010'], ['Omelette 2 œufs, 105 g', false, `recipe:${recipe.id}`], ['Whey vanille, 30 g', false, `mine:${whey.id}`], ['Gâteau de mamie, 80 g', true, null],
+        ]);
+    });
+    await as(ben, async () => {
+        const whey = await db('my_foods').where('user_id', ana).first('id');
+        const estimate = await figuresOf({ items: [{ food: 'whey', ref: `mine:${whey.id}`, grams: 30, kcal_100g: 400, protein_100g: 80, carbs_100g: 5, fat_100g: 5 }] }, 'x');
+        assert.equal(estimate.items[0].source, 'estimate', 'another account\'s food is never read');
+    });
+});
+
 test('a backup carries own foods and recipes to another account, with their references', async () => {
     const backup = await as(ana, async () => parseBackup(JSON.stringify(await exportBackup())));
     await as(ben, () => restoreBackup(backup));

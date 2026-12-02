@@ -188,6 +188,22 @@ export async function searchFoods(term: string, options: { recipes?: boolean; li
     return out;
 }
 
+/** Search results for the AI: one line per food, with its reference and its values per 100 g. */
+export async function searchForAi(query: string): Promise<string> {
+    const found = await searchFoods(query, { limit: 12 });
+    if (!found.length) return `Rien trouvé pour « ${query} ». Essaie un nom plus simple (« oeuf », « riz cuit »), ou estime cet aliment toi-même.`;
+    const lines: string[] = [];
+    for (const [ref] of found) {
+        const choice = await foodChoice(ref);
+        if (!choice) continue;
+        const v = choice.per100;
+        const values = v ? `${v.kcal ?? '?'} kcal, P ${v.protein ?? '?'} g, G ${v.carbs ?? '?'} g, L ${v.fat ?? '?'} g / 100 g` : 'valeurs inconnues';
+        const extra = choice.kind === 'recipe' && choice.perServing ? ` ; recette de l'utilisateur, 1 portion = ${choice.perServing.kcal} kcal` : choice.kind === 'mine' ? ' ; aliment de l\'utilisateur' : '';
+        lines.push(`${ref} | ${choice.name} | ${values}${extra}${choice.portions.length ? ` | portions : ${choice.portions.map((p) => `${p.label} = ${p.grams} g`).join(', ')}` : ''}`);
+    }
+    return lines.join('\n');
+}
+
 /** The label of a reference for a select (also its validation: null for what the account may not use). */
 export async function choiceLabel(ref: string): Promise<string | null> {
     const choice = await foodChoice(ref);

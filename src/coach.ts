@@ -704,6 +704,32 @@ ${await trainingSnapshot()}` },
     try { return JSON.parse(textOf(message)); } catch { throw new Error('Le coach a renvoyé une réponse illisible.'); }
 }
 
+/**
+ * An answer in a JSON shape after the model used tools (to look things up): its own short system prompt, no training
+ * data. The round trips count as one request of `kind`, with all their tokens.
+ */
+export async function toolAnswer(kind: AiKind, system: string, request: string, tools: any[], schema: Record<string, unknown>, maxTokens = 4000, maxIterations = 6): Promise<unknown> {
+    await assertAiAllowed(kind);
+    const runner = anthropic().beta.messages.toolRunner({
+        model: MODEL,
+        max_tokens: maxTokens,
+        ...FALLBACK,
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+        system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+        tools,
+        max_iterations: maxIterations,
+        messages: [{ role: 'user', content: request }],
+    } as any);
+    const total = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+    let final: Anthropic.Beta.BetaMessage | null = null;
+    for await (const message of runner) {
+        for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += Number((message.usage as any)?.[key] ?? 0);
+        final = message;
+    }
+    await recordAiUsage(kind, total);
+    try { return JSON.parse(final ? textOf(final) : ''); } catch { throw new Error('L\'IA a renvoyé une réponse illisible.'); }
+}
+
 /** One structured review (see src/review.ts): the model can only answer in that JSON shape. */
 async function structuredReview(kind: 'review' | 'weekly', request: string): Promise<string> {
     await assertAiAllowed(kind);
