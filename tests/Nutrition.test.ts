@@ -3,8 +3,6 @@ import './setup.ts';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { actingAs, livewire, setCurrentPanel } from '@navette-js/panels/testing';
-import { Color, ColorManager } from '@navette-js/support';
-import { useColorManager } from '@navette-js/support/ui';
 import { db, migrate, mine } from '../src/database.ts';
 import { withUser } from '../src/context.ts';
 import { ensureCatalog } from '../src/accounts.ts';
@@ -12,7 +10,6 @@ import panel from '../src/panels/app.ts';
 import { loadSettings, setSchedule } from '../src/settings.ts';
 import { activityFactor, addFood, basalRate, dailyNeeds, dayTotals, deleteFood, nutritionSnapshot, setNutritionPrefs } from '../src/nutrition.ts';
 import { addProtein, proteinToday, today } from '../src/protein.ts';
-import { mealPlanHtml, type MealPlan } from '../src/nutritionAi.ts';
 import { Nutrition } from '../src/app/pages/Nutrition.ts';
 import { NutritionGuide } from '../src/app/pages/NutritionGuide.ts';
 
@@ -93,15 +90,4 @@ test('the nutrition page shows the day, the needs and the actions; the guide ope
         await profile({ first_name: 'Nina', level: 'avance' });
         await livewire(NutritionGuide).assertOk().assertSee('Les bases, tu les connais');
     });
-});
-
-test('a meal plan is shown as cards, escaped, with its shopping list', () => {
-    useColorManager(new ColorManager().register({ primary: Color.Blue }));
-    const plan: MealPlan = {
-        summary: 'Journée simple', day: 'entrainement', created_at: '2026-11-28 10:00:00', kcal: 2200, protein: 150, carbs: 250, fat: 70,
-        meals: [{ meal: 'dejeuner', title: '<b>Bowl</b>', items: [{ food: 'Riz', quantity: '80 g cru' }], steps: ['Cuire le riz'], minutes: 20, kcal: 700, protein: 45, carbs: 90, fat: 15 }],
-        shopping: [{ item: 'Riz', quantity: '500 g' }], tips: ['Prépare le riz pour deux jours'],
-    };
-    const html = mealPlanHtml(plan);
-    for (const part of [`${(2200).toLocaleString('fr-FR')} kcal`, 'Déjeuner', '&lt;b&gt;Bowl&lt;/b&gt;', '80 g cru', 'Cuire le riz', 'Liste de courses (1)', 'Jour d\'entraînement']) assert.ok(html.includes(part), part);
 });

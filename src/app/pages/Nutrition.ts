@@ -1,7 +1,7 @@
 // Nutrition: the day's food log against the needs computed from the profile, the AI to estimate a meal or prepare a
 // day of meals, and the settings of the calculation.
 import { Action } from '@navette-js/actions';
-import { fillSchema, Radio, Select, Textarea, TextInput, ToggleButtons } from '@navette-js/forms';
+import { CheckboxList, DatePicker, fillSchema, Radio, Select, Textarea, TextInput, Toggle, ToggleButtons } from '@navette-js/forms';
 import { Notification, Page } from '@navette-js/panels';
 import { Actions, Callout, EmbeddedSchema, Form, Html, Section, Text, UnorderedList, type Schema } from '@navette-js/schemas';
 import { coachEnabled } from '../../coach.ts';
@@ -9,10 +9,12 @@ import { DailyActivity, Diet, FoodBudget, Goal, Meal } from '../../enums.ts';
 import { shortDate } from '../../gym.ts';
 import { getSchedule } from '../../settings.ts';
 import { addFood, AVERAGE_NEEDS, dailyNeeds, getNutritionPrefs, GOAL_ADJUSTMENT, setNutritionPrefs, type Needs, type NutritionPrefs } from '../../nutrition.ts';
-import { estimateHtml, estimateMeal, lastMealPlan, logEstimate, mealPlanHtml, planMeals, type MealPlan } from '../../nutritionAi.ts';
+import { estimateHtml, estimateMeal, logEstimate } from '../../nutritionAi.ts';
+import { clearPlanJob, lastMealPlan, logPlannedMeal, planDayTitle, planDayTotalHtml, plannedMealHtml, planJob, shoppingHtml, startMealPlan, type MealPlan, type PlanJob } from '../../mealPlan.ts';
 import { AiLimitError } from '../../quota.ts';
 import { addFoodAction, copyDayAction, currentMeal, FoodLogTable, foodFields, NutritionToday, recentAction } from '../widgets/NutritionWidgets.ts';
 import { recentFoods, type Recent } from '../../foods.ts';
+import { today } from '../../protein.ts';
 
 const fr = (n: number) => Math.round(n).toLocaleString('fr-FR');
 const aiError = (title: string, error: unknown) => {
@@ -31,11 +33,12 @@ export class Nutrition extends Page {
     _needs: Needs | null = null;
     _prefs: NutritionPrefs | null = null;
     _plan: MealPlan | null = null;
+    _job: PlanJob | null = null;
     _recents: Recent[] = [];
 
     async boot(): Promise<void> {
         await super.boot();
-        [this._needs, this._prefs, this._plan, this._recents] = await Promise.all([dailyNeeds(), getNutritionPrefs(), lastMealPlan(), recentFoods()]);
+        [this._needs, this._prefs, this._plan, this._recents, this._job] = await Promise.all([dailyNeeds(), getNutritionPrefs(), lastMealPlan(), recentFoods(), planJob()]);
     }
 
     async mount(): Promise<void> {
@@ -98,11 +101,17 @@ export class Nutrition extends Page {
                         } catch (error) { aiError('L\'IA n\'a pas pu estimer ce repas', error); }
                     }),
                 Action.make('planMeals').label('Préparer mes repas').icon('o-calendar-days').color('gray')
-                    .modalHeading('Préparer les repas d\'une journée')
-                    .modalDescription('L\'IA compose des repas qui tiennent ton objectif, avec les quantités, la préparation et la liste de courses. Compte une minute. En cas d\'allergie, vérifie toujours les étiquettes : l\'IA peut se tromper.')
+                    .modalHeading('Préparer mes repas')
+                    .modalDescription('L\'IA compose les repas avec les aliments de la table Ciqual (et tes recettes), et les valeurs sont calculées pour chaque repas. Ça se prépare en arrière-plan : tu es prévenu dès que c\'est prêt. En cas d\'allergie, vérifie toujours les étiquettes : l\'IA peut se tromper.')
                     .modalWidth('3xl')
                     .schema([
-                        ToggleButtons.make('day').label('Pour un jour').options({ entrainement: 'D\'entraînement', repos: 'De repos' }).inline().required(),
+                        DatePicker.make('start').label('À partir du').required().native().minDate(today()),
+                        ToggleButtons.make('days').label('Pour').options({ 1: '1 jour', 2: '2 jours', 3: '3 jours', 5: '5 jours', 7: 'La semaine' }).inline().required(),
+                        CheckboxList.make('meals').label('Quels repas').options(Meal).columns(2).required()
+                            .helperText('Par exemple seulement le dîner, si le reste de ta journée est déjà fait.'),
+                        Toggle.make('eaten').label('Aujourd\'hui, tenir compte de ce que j\'ai déjà mangé')
+                            .helperText('Les repas d\'aujourd\'hui visent ce qui reste de ton objectif, d\'après ton journal.'),
+                        Toggle.make('batch').label('Cuisiner moins souvent').helperText('Certains plats sont faits en double et mangés le lendemain.'),
                         Select.make('diet').label('Alimentation').options(Diet).required().searchable(false),
                         Select.make('meals_per_day').label('Repas et collations').options({ 2: '2', 3: '3', 4: '4', 5: '5', 6: '6' }).required().searchable(false),
                         TextInput.make('allergies').label('Allergies ou intolérances').maxLength(300).placeholder('Arachide, lactose…'),
@@ -113,15 +122,16 @@ export class Nutrition extends Page {
                     ])
                     .fillForm(async () => {
                         const prefs = await getNutritionPrefs();
-                        return { day: 'entrainement', diet: prefs.diet, meals_per_day: String(prefs.meals_per_day), allergies: prefs.allergies, dislikes: prefs.dislikes, budget: prefs.budget, cook_minutes: String(prefs.cook_minutes) };
+                        return { start: today(), days: '1', meals: Meal.values(), eaten: true, batch: false, diet: prefs.diet, meals_per_day: String(prefs.meals_per_day), allergies: prefs.allergies, dislikes: prefs.dislikes, budget: prefs.budget, cook_minutes: String(prefs.cook_minutes) };
                     })
                     .modalSubmitActionLabel('Préparer')
                     .action(async ({ data }: any) => {
                         this._prefs = await setNutritionPrefs({ diet: data.diet, meals_per_day: Number(data.meals_per_day), allergies: data.allergies ?? '', dislikes: data.dislikes ?? '', budget: data.budget, cook_minutes: Number(data.cook_minutes) });
-                        try {
-                            this._plan = await planMeals({ day: data.day === 'repos' ? 'repos' : 'entrainement', note: data.note ?? null });
-                            Notification.make().success().title('Tes repas sont prêts').body('Plus bas sur la page, avec la liste de courses.').send();
-                        } catch (error) { aiError('L\'IA n\'a pas pu préparer tes repas', error); }
+                        const started = await startMealPlan({ start: String(data.start ?? '').slice(0, 10), days: Number(data.days), meals: data.meals ?? [], eaten: Boolean(data.eaten), batch: Boolean(data.batch), note: data.note ?? null });
+                        this._job = await planJob();
+                        if (!started) { Notification.make().warning().title('Des repas sont déjà en préparation').body('Attends qu\'ils soient prêts avant d\'en demander d\'autres.').send(); return; }
+                        Notification.make().success().title('Préparation lancée')
+                            .body(Number(data.days) > 1 ? 'Compte une à deux minutes. Tu seras prévenu (cloche et téléphone), tu peux quitter la page.' : 'Compte une minute environ. Tu seras prévenu (cloche et téléphone), tu peux quitter la page.').send();
                     }),
             ] : []),
         ];
@@ -156,11 +166,7 @@ export class Nutrition extends Page {
                     Action.make('profile').label('Compléter mon profil').icon('o-user').url('/app/bienvenue'),
                     Action.make('weight').label('Noter mon poids').icon('o-scale').color('gray').url('/app/corps/create'),
                 ])] : []),
-            ...(this._plan ? [Section.make('Tes repas préparés')
-                .icon('o-calendar-days')
-                .description(`Préparés le ${shortDate(this._plan.created_at)}. Pour une autre journée : « Préparer mes repas ».`)
-                .collapsible().persistCollapsed().key('meal-plan')
-                .schema([Html.make(mealPlanHtml(this._plan))])] : []),
+            ...this.planSections(),
             Section.make('Tes besoins')
                 .aside()
                 .icon('o-fire')
@@ -192,6 +198,57 @@ export class Nutrition extends Page {
                     Actions.make([Action.make('guide').label('Lire le guide nutrition').icon('o-book-open').color('gray').url('/app/nutrition/guide')]).key('guideLink'),
                 ]),
         ]);
+    }
+
+    /** The preparation in progress (or failed), then the plan: one section per day, a card and a button per meal, the shopping list. */
+    private planSections(): any[] {
+        const out: any[] = [];
+        const job = this._job;
+        if (job?.status === 'running') {
+            out.push(Callout.make('Tes repas sont en préparation').icon('o-arrow-path').color('info')
+                .description('Tu seras prévenu par la cloche et sur ton téléphone. Recharge la page pour les voir.')
+                .footerActions([Action.make('refreshPlan').label('Actualiser').icon('o-arrow-path').color('gray').url('/app/nutrition')]));
+        } else if (job?.status === 'error') {
+            out.push(Callout.make('Repas non préparés').icon('o-exclamation-triangle').color('danger').description(job.message ?? 'Réessaie dans un instant.')
+                .footerActions([Action.make('dismissPlanError').label('Fermer').color('gray').action(async () => { await clearPlanJob(); this._job = null; })]));
+        }
+        const plan = this._plan;
+        if (!plan) return out;
+        const days = plan.days.length;
+        out.push(Section.make(days > 1 ? `Tes repas des ${days} prochains jours` : 'Tes repas préparés')
+            .icon('o-calendar-days')
+            .description(`${plan.summary ? `${plan.summary} ` : ''}Préparés le ${shortDate(plan.created_at)}. Valeurs de la table Ciqual, calculées pour chaque repas.`)
+            .key('meal-plan')
+            .schema([
+                ...(plan.tips.length ? [UnorderedList.make(plan.tips.map((tip) => Text.make(tip))).columns(1).size('sm')] : []),
+            ]));
+        plan.days.forEach((day, d) => {
+            out.push(Section.make(planDayTitle(day))
+                .description(`${day.meals.length} repas`)
+                .collapsible().collapsed(d > 0).key(`plan-day-${d}`)
+                .schema([
+                    Html.make(planDayTotalHtml(day)),
+                    ...day.meals.flatMap((meal, m) => [
+                        Html.make(plannedMealHtml(meal)),
+                        ...(meal.logged ? [] : [Actions.make([
+                            Action.make(`logPlan_${d}_${m}`).label('Ajouter au journal').icon('o-plus').color('gray').size('sm')
+                                .action(async () => {
+                                    try {
+                                        await logPlannedMeal(d, m);
+                                        this._plan = await lastMealPlan();
+                                        Notification.make().success().title(`${meal.title} : ajouté au journal`).body(day.date === today() ? 'Une ligne par aliment.' : `Dans le journal du ${shortDate(`${day.date} 12:00:00`)}.`).send();
+                                        this.changed();
+                                    } catch (error) { Notification.make().danger().title(error instanceof Error ? error.message : 'Ajout impossible').send(); }
+                                }),
+                        ]).key(`logPlanActions_${d}_${m}`)]),
+                    ]),
+                ]));
+        });
+        if (plan.shopping.length) {
+            out.push(Section.make(`Liste de courses (${plan.shopping.length})`).icon('o-shopping-cart').collapsible().collapsed().key('plan-shopping')
+                .schema([Html.make(shoppingHtml(plan))]));
+        }
+        return out;
     }
 
     private trainingDays(): number {
