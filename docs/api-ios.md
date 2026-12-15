@@ -414,7 +414,7 @@ Corps `{ "text": "une assiette de pâtes bolognaise et un yaourt" }` (600 caract
 - `source` : `ciqual` (table Ciqual), `mine` (aliment perso), `recipe` (recette du site), `estimate` (rien trouvé : valeurs estimées par l'IA).
 - `foodRef` : `ciqual:<code>`, `mine:<UUID>` (l'uuid de l'aliment perso, en majuscules comme les références du téléphone), `null` pour une recette ou une estimation.
 - `kcal` entier, macros à 0,1 g. `note` : une phrase si une quantité est très incertaine, sinon `null`.
-- Erreurs : portes IA (`nutrition`), `422` `"L'IA n'a reconnu aucun aliment."`, `500` `"L'IA n'a pas pu estimer ce repas. Réessaie dans un instant."`.
+- Erreurs : portes IA (`nutrition`), `422` `"L'IA n'a reconnu aucun aliment."` ou `"L'IA a renvoyé une réponse illisible."`, `500` `"L'IA n'a pas pu estimer ce repas. Réessaie dans un instant."`.
 
 #### `GET /api/ios/meal-plan`
 
@@ -508,7 +508,7 @@ Lance la préparation en arrière-plan. Corps (le formulaire du site, tout est f
 
 #### `DELETE /api/ios/meal-plan`
 
-Efface le plan et l'échec éventuel (`status` redevient `none`, sur le site aussi). Réponse : comme `GET`. Pendant une préparation : `409`.
+Efface le plan et l'échec éventuel (`status` redevient `none`, sur le site aussi). Réponse : comme `GET`. Pendant une préparation : `409` (`"Des repas sont en préparation : attends qu'ils soient prêts."`, avec les champs de `GET`).
 
 ### Bilans
 
