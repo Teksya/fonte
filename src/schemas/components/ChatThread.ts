@@ -20,7 +20,7 @@ type Bubble = { role: 'user' | 'assistant'; html: string; text: string; events: 
 const time = (value: string) => new Date(value.replace(' ', 'T') + 'Z').toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: process.env.APP_TIMEZONE ?? 'Europe/Paris' });
 const html = (markdown: string) => sanitizeHtml(markdownToHtml(markdown));
 
-const SUGGESTIONS = [
+export const SUGGESTIONS = [
     'Analyse ma progression du mois',
     'Crée-moi un programme',
     'Un exercice stagne, je fais quoi ?',

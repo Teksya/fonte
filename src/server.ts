@@ -13,8 +13,9 @@ import { loadSettings, userOfCalendarToken } from './settings.ts';
 import { legalPage, privacyPage, termsPage } from './legal.ts';
 import { calendarFeed } from './calendar.ts';
 import { withUser } from './context.ts';
-import { ensureCatalog } from './accounts.ts';
 import { api } from './api.ts';
+import { iosApi, iosConnect } from './ios.ts';
+import { userMiddleware } from './tokens.ts';
 import { avatars, avatarVisible, publicProfilePage } from './publicProfile.ts';
 
 const key = process.env.APP_KEY;
@@ -43,16 +44,12 @@ app.use(express.static('public', {
 app.use('/vendor/three', express.static('node_modules/three/build', { dotfiles: 'deny', index: false, maxAge: '30d' }));
 // Each panel has its own runtime (its own Livewire endpoint and components).
 const panels = await discoverPanels(new URL('./panels/', import.meta.url));
-// The signed-in user of each request: all personal data is read and written for them only.
-app.use(async (req, _res, next) => {
-    const user = panels[0] ? await panels[0].user(req) : null;
-    const userId = user ? Number(user.id) : null;
-    if (userId !== null) {
-        await ensureCatalog(userId);
-        await loadSettings(userId);
-    }
-    withUser(userId, next);
-});
+// The signed-in user of each request (panel session, or API token of the iPhone app on /api/...): all personal data is
+// read and written for them only.
+app.use(userMiddleware(async (req) => (panels[0] ? panels[0].user(req) : null)));
+// The iPhone app: sign-in (/ios/connexion gives a token to the app) and its JSON API (sync, coach, nutrition, reviews).
+if (panels[0]) app.use(iosConnect(panels[0]));
+app.use('/api/ios', iosApi);
 // JSON endpoints for the phone (offline workout, notifications, exports).
 app.use('/api', api);
 for (const panel of panels) {

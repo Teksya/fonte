@@ -1,6 +1,6 @@
 // JSON endpoints used by the phone outside of the panel pages: offline workout (snapshot and sync), push subscriptions,
 // history export and backups. Every route runs as the signed-in user (middleware of server.ts).
-import express, { type Request, type Response, type NextFunction } from 'express';
+import express from 'express';
 import { currentUserId } from './context.ts';
 import { mine } from './database.ts';
 import { now } from './gym.ts';
@@ -8,17 +8,13 @@ import { activeWorkout, finishWorkout, logSet, sessionState, startWorkout } from
 import { deleteSubscription, saveSubscription, sendPush } from './push.ts';
 import { exportHistoryCsv } from './history.ts';
 import { exportBackup } from './backup.ts';
+import { apiGuard } from './tokens.ts';
 
 export const api = express.Router();
 api.use(express.json({ limit: '2mb' }));
 
-/** Signed-in users only; writes must come from our own scripts (JSON + custom header: no cross-site form can send them). */
-function guard(req: Request, res: Response, next: NextFunction): void {
-    if (currentUserId() === null) { res.status(401).json({ error: 'Non connecté' }); return; }
-    if (req.method !== 'GET' && (req.get('x-muscu') !== '1' || !req.is('application/json'))) { res.status(403).json({ error: 'Requête refusée' }); return; }
-    next();
-}
-api.use(guard);
+/** Signed-in users only; cookie writes must come from our own scripts (JSON + custom header: no cross-site form can send them). */
+api.use(apiGuard(currentUserId));
 
 /** What the offline page needs: the workout in progress, or the routines to start one. */
 api.get('/session', async (_req, res) => {
