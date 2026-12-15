@@ -109,6 +109,8 @@ test('the first sync applies what the phone sends, merges the exercises of the s
     const squats = answer.exercises.filter((x) => String(x.name).toLowerCase() === 'squat');
     assert.equal(squats.length, 1);
     assert.equal(squats[0].uuid, serverSquat.uuid, 'the phone adopts the site\'s uuid');
+    assert.equal(squats[0].rest_seconds, serverSquat.rest_seconds, 'a merged row keeps the site\'s version');
+    assert.equal(squats[0].name, 'Squat');
     assert.ok(answer.exercises.length > 20, 'the whole catalog of the account');
     assert.equal(typeof answer.exercises[0].is_archived, 'boolean');
     const w = answer.workouts.find((x) => x.uuid === workout.toLowerCase())!;

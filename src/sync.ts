@@ -3,9 +3,10 @@
 //
 // - Rows are matched by uuid. The newest modification (`updated_at`) wins; the server decides and sends its version back
 //   when it keeps it.
-// - At the first sync (no cursor), an exercise or a routine of the same name as one of the server is merged with it (the
-//   server's uuid stays, the phone adopts it); a workout starting at the same second, a measurement of the same day, a
-//   food entry of the same day, label and calories, an own food of the same name take the phone's uuid.
+// - An exercise or a routine unknown to the server but of the same name as one of its own is merged with it (the server's
+//   uuid stays, the phone adopts it). At the first sync (no cursor), a workout starting at the same second, a measurement
+//   of the same day, a food entry of the same day, label, calories and meal, an own food of the same name are merged too
+//   (the server takes the phone's uuid). A merged row keeps the server's version: the site is the reference.
 // - The answer holds every row changed since the cursor, the ones just sent included (as stored by the server).
 // - A workout in progress on the site is not sent; archived workouts are sent as deleted (they leave the stats).
 // - Water and settings stay on the phone.
@@ -198,8 +199,7 @@ async function pushExercise(push: Push, x: Row): Promise<void> {
         return;
     }
     push.exerciseIds.set(uuid, row.id);
-    if (merged) push.force('exercise', row.id);
-    if (time > serverTime(row)) await mine('exercises').where('id', row.id).update({ ...values(row), updated_at: dbStamp(time) });
+    if (!merged && time > serverTime(row)) await mine('exercises').where('id', row.id).update({ ...values(row), updated_at: dbStamp(time) });
     else push.force('exercise', row.id);
 }
 
@@ -228,8 +228,7 @@ async function pushRoutine(push: Push, r: Row): Promise<void> {
     const time = clientTime(r.updated_at);
     if (row) {
         push.routineIds.set(uuid, row.id);
-        if (merged) push.force('routine', row.id);
-        if (time <= serverTime(row)) { push.force('routine', row.id); return; }
+        if (merged || time <= serverTime(row)) { push.force('routine', row.id); return; }
     }
     const archived = bool(r.is_archived);
     const values = { name, notes: text(r.notes, 2000), sort: int(r.sort, -100000, 100000) ?? row?.sort ?? 0, archived_at: archived ? (row?.archived_at ?? now()) : null };
@@ -276,7 +275,7 @@ async function pushWorkout(push: Push, w: Row, kinds: Map<number, string>): Prom
     if (row && row.ended_at === null) { push.reject('workout', uuid, 'séance en cours sur le site'); return; }
     if (merged) await adoptUuid('workout', row!, uuid);
     const time = clientTime(w.updated_at);
-    if (row && time <= serverTime(row)) { push.force('workout', row.id); return; }
+    if (row && (merged || time <= serverTime(row))) { push.force('workout', row.id); return; }
 
     const routineUuid = uuidOf(w.routine_uuid);
     let routineId: number | null = null;
@@ -342,7 +341,7 @@ async function pushBodyMetric(push: Push, m: Row): Promise<void> {
     const time = clientTime(m.updated_at);
     const values = { date, weight_kg: real(m.weight_kg, 0, 500), waist_cm: real(m.waist_cm, 0, 500), body_fat: real(m.body_fat, 0, 100), notes: text(m.notes, 2000), updated_at: dbStamp(time) };
     if (!row) await mine('body_metrics').insert({ ...values, uuid, created_at: now() });
-    else if (time > serverTime(row)) await mine('body_metrics').where('id', row.id).update(values);
+    else if (!merged && time > serverTime(row)) await mine('body_metrics').where('id', row.id).update(values);
     else push.force('body_metric', row.id);
 }
 
@@ -361,7 +360,7 @@ async function pushFoodEntry(push: Push, f: Row): Promise<void> {
     const amount = (value: unknown, max: number) => { const n = real(value, 0, max); return n === null ? null : Math.round(n * 10) / 10; };
     const values = { date, meal, label: name, kcal, protein: amount(f.protein, 400), carbs: amount(f.carbs, 800), fat: amount(f.fat, 400), updated_at: dbStamp(time) };
     if (!row) await mine('food_entries').insert({ ...values, uuid, estimated: false, created_at: dbTime(parseTime(f.created_at) ?? time) });
-    else if (time > serverTime(row)) await mine('food_entries').where('id', row.id).update(values);
+    else if (!merged && time > serverTime(row)) await mine('food_entries').where('id', row.id).update(values);
     else push.force('food_entry', row.id);
 }
 
@@ -374,7 +373,7 @@ async function pushMyFood(push: Push, f: Row): Promise<void> {
     const time = clientTime(f.updated_at);
     const values = { name, search: searchable(name), kcal: real(f.kcal, 0, 1000), protein: real(f.protein, 0, 100), carbs: real(f.carbs, 0, 100), fat: real(f.fat, 0, 100), updated_at: dbStamp(time) };
     if (!row) await mine('my_foods').insert({ ...values, uuid, created_at: now() });
-    else if (time > serverTime(row)) await mine('my_foods').where('id', row.id).update(values);
+    else if (!merged && time > serverTime(row)) await mine('my_foods').where('id', row.id).update(values);
     else push.force('my_food', row.id);
 }
 
@@ -444,7 +443,8 @@ async function pull(since: number, push: Push | null): Promise<Omit<SyncResponse
     }));
 
     // Workouts: finished ones only; archived ones are deleted for the phone.
-    const workoutRows = await changed('workout', since, forced('workout'), (query) => query.whereNotNull('ended_at'));
+    // (A start the phone could not read would fail its whole sync: such a row is left out.)
+    const workoutRows = (await changed('workout', since, forced('workout'), (query) => query.whereNotNull('ended_at'))).filter((row) => parseTime(row.started_at) !== null);
     const live = workoutRows.filter((row) => !row.archived_at);
     const sets: Row[] = await inChunks(live.map((row) => row.id), (chunk) => mine('workout_sets').whereIn('workout_id', chunk).orderBy(['exercise_order', 'set_number', 'id']));
     const workouts = live.map((row) => {
