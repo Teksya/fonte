@@ -59,7 +59,7 @@ export async function syncTriggers(db: Knex): Promise<void> {
     for (const { name } of old) await db.raw(`DROP TRIGGER IF EXISTS "${name.replace(/"/g, '""')}"`);
 
     for (const [kind, table, synced] of SYNCED) {
-        const changed = [...synced, 'uuid', 'updated_at'].map((column) => `NEW.${column} IS NOT OLD.${column}`).join(' OR ');
+        const changed = synced.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(' OR ');
         // A new row: its uuid, its modification date (unless given) and its revision. A deletion noted for the same uuid
         // (a backup restored, a row deleted then sent again) is forgotten.
         await db.raw(`CREATE TRIGGER sync_${table}_insert AFTER INSERT ON ${table} WHEN NEW.user_id IS NOT NULL BEGIN
@@ -67,11 +67,13 @@ export async function syncTriggers(db: Knex): Promise<void> {
             UPDATE ${table} SET uuid = COALESCE(NEW.uuid, ${UUID_SQL}), updated_at = COALESCE(NEW.updated_at, ${NOW}), sync_rev = ${REV} WHERE id = NEW.id;
             DELETE FROM sync_deletions WHERE user_id = NEW.user_id AND kind = '${kind}' AND uuid = (SELECT uuid FROM ${table} WHERE id = NEW.id);
         END`);
-        // A change of a synced column: a new revision, and the modification date when the code did not set it.
-        await db.raw(`CREATE TRIGGER sync_${table}_update AFTER UPDATE ON ${table} WHEN NEW.user_id IS NOT NULL AND NEW.sync_rev IS OLD.sync_rev AND (${changed}) BEGIN
+        // A change of a synced column: a new revision, and the modification date when the code did not set it. A new uuid
+        // or modification date alone (the sync) is a new revision, without changing the date.
+        await db.raw(`CREATE TRIGGER sync_${table}_update AFTER UPDATE ON ${table}
+            WHEN NEW.user_id IS NOT NULL AND NEW.sync_rev IS OLD.sync_rev AND (${changed} OR NEW.uuid IS NOT OLD.uuid OR NEW.updated_at IS NOT OLD.updated_at) BEGIN
             ${BUMP}
             UPDATE ${table} SET sync_rev = ${REV}, uuid = COALESCE(NEW.uuid, ${UUID_SQL}),
-                updated_at = CASE WHEN NEW.updated_at IS OLD.updated_at THEN ${NOW} ELSE NEW.updated_at END WHERE id = NEW.id;
+                updated_at = CASE WHEN NEW.updated_at IS OLD.updated_at AND (${changed}) THEN ${NOW} ELSE NEW.updated_at END WHERE id = NEW.id;
         END`);
         await db.raw(`CREATE TRIGGER sync_${table}_delete AFTER DELETE ON ${table} WHEN OLD.user_id IS NOT NULL AND OLD.uuid IS NOT NULL BEGIN
             ${BUMP}
