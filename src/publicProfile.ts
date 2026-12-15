@@ -26,7 +26,8 @@ export const DEFAULT_SECTIONS: Section[] = ['stats', 'streak', 'muscles', 'recor
 export type PublicProfile = { enabled: boolean; slug: string; name: string; bio: string; avatar: string | null; sections: Section[] };
 
 /** Profile photos: private files, served only while the profile is public (or to their owner), through signed URLs. */
-export const avatars = new LocalFileStorage(path.resolve(process.env.AVATAR_DIR ?? 'storage/avatars'), '/avatars', {
+export const AVATAR_ROOT = path.resolve(process.env.AVATAR_DIR ?? 'storage/avatars');
+export const avatars = new LocalFileStorage(AVATAR_ROOT, '/avatars', {
     visibility: 'private',
     key: process.env.APP_KEY ?? 'test-key-not-a-secret',
 });
@@ -63,6 +64,15 @@ export async function getPublicProfile(userId: number): Promise<PublicProfile> {
 export async function userOfSlug(slug: string): Promise<number | null> {
     const row = await db('user_settings').where({ key: 'public_slug', value: slug.toLowerCase() }).first('user_id');
     return row ? Number(row.user_id) : null;
+}
+
+/** A first pseudo for an account that has none, from its name, made unique with a number when taken. */
+export async function suggestSlug(userId: number): Promise<string> {
+    const user = await db('users').where('id', userId).first('name');
+    const base = slugify(String(user?.name ?? '')).slice(0, 24) || 'athlete';
+    let slug = base.length >= 3 ? base : `${base}-fonte`;
+    for (let n = 2; ![null, userId].includes(await userOfSlug(slug)); n++) slug = `${base}-${n}`;
+    return slug;
 }
 
 /** Why this pseudo cannot be used by this account, or null. */

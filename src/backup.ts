@@ -102,6 +102,11 @@ export async function restoreBackup(backup: Backup): Promise<{ workouts: number;
     return { workouts: rows('workouts').length, sets: rows('workout_sets').length, routines: rows('routines').length, exercises: rows('exercises').length, safetyCopy };
 }
 
+/** What the "Mes données" page (and the iPhone app) tells after a restore. */
+export function restoreSummary(r: { workouts: number; sets: number; routines: number; exercises: number }): { title: string; body: string } {
+    return { title: 'Sauvegarde restaurée', body: `${r.workouts} séance(s), ${r.sets} série(s), ${r.routines} séance(s) type, ${r.exercises} exercice(s).` };
+}
+
 // ---------- Automatic copy of the whole database ----------
 
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
