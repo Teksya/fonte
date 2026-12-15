@@ -1,5 +1,6 @@
 // The iPhone app: its sign-in (/ios/connexion hands a token to the app) and its JSON API under /api/ios (delta sync, AI
-// settings, coach, meal estimate and meal plans, reviews). Documented in docs/api-ios.md: keep both in step.
+// settings, coach, meal estimate and meal plans, reviews, and the account pages of src/iosAccount.ts). Documented in
+// docs/api-ios.md: keep both in step.
 import Anthropic from '@anthropic-ai/sdk';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { Panel } from '@navette-js/panels';
@@ -10,6 +11,7 @@ import { actionsOf, askCoach, coachEnabled, modelName, resetConversation, review
 import { currentUserId, uid } from './context.ts';
 import { db, mine } from './database.ts';
 import { Diet, FoodBudget, Meal } from './enums.ts';
+import { iosAccount } from './iosAccount.ts';
 import { clearPlanJob, lastMealPlan, planDayTitle, planJob, savePlan, startMealPlan, type MealPlan } from './mealPlan.ts';
 import { getNutritionPrefs, setNutritionPrefs, type NutritionPrefs } from './nutrition.ts';
 import { estimateMeal, type EstimateItem } from './nutritionAi.ts';
@@ -75,8 +77,10 @@ export function iosConnect(panel: Panel): express.Router {
 
 export const iosApi = express.Router();
 iosApi.use(apiGuard(currentUserId));
-// The first sync sends the phone's whole history.
-iosApi.use(express.json({ limit: '25mb' }));
+// The first sync sends the phone's whole history; an imported backup (50 Mo, in base64) needs more.
+const json = express.json({ limit: '25mb' });
+const importJson = express.json({ limit: '70mb' });
+iosApi.use((req, res, next) => (req.path === '/data/import' ? importJson : json)(req, res, next));
 
 /** An async route whose errors end as JSON. */
 const route = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response, next: NextFunction) => { fn(req, res).catch(next); };
@@ -396,6 +400,10 @@ iosApi.post('/weekly-review', route(async (_req, res) => {
         aiFailure(res, error, 'Le coach n\'a pas pu écrire le bilan. Réessaie dans un instant.', ['Le coach a renvoyé un bilan illisible.']);
     }
 }));
+
+// ---------- Account: public profile, settings, deletion, my data (src/iosAccount.ts) ----------
+
+iosApi.use(iosAccount);
 
 // ---------- Errors ----------
 

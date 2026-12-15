@@ -11,3 +11,4 @@ process.env.APP_KEY ??= 'test-key-not-a-secret';
 process.env.MAIL_LOG = join(directory, 'mail.log');
 process.env.BACKUP_DIR = join(directory, 'backups');
 process.env.PHOTO_DIR = join(directory, 'photos');
+process.env.AVATAR_DIR = join(directory, 'avatars');
