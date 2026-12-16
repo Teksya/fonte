@@ -165,6 +165,9 @@ test('the AI routes go through the gates of the web: not given, switched off, no
     assert.match((await quota.json()).error, /Tu as utilisé tes 0 messages/);
     assert.equal((await call('/api/ios/nutrition/estimate', { method: 'POST', token, body: { text: 'une pomme' } })).status, 429);
     assert.equal((await call('/api/ios/nutrition/estimate', { method: 'POST', token, body: { text: ' ' } })).status, 422);
+    assert.equal((await call('/api/ios/nutrition/estimate', { method: 'POST', token, body: { image: 'pas une photo !' } })).status, 422, 'unreadable photo');
+    assert.equal((await call('/api/ios/nutrition/estimate', { method: 'POST', token, body: { image: 'A'.repeat(7_200_000) } })).status, 413, 'photo too big');
+    assert.equal((await call('/api/ios/nutrition/estimate', { method: 'POST', token, body: { image: 'iVBORw0KGgo=', imageType: 'image/png' } })).status, 429, 'a photo passes the AI gates');
     assert.equal((await call('/api/ios/meal-plan', { method: 'POST', token, body: { days: 1 } })).status, 429);
     assert.equal((await call('/api/ios/weekly-review', { method: 'POST', token, body: {} })).status, 429);
     assert.equal((await call(`/api/ios/workouts/${randomUUID()}/review`, { method: 'POST', token, body: {} })).status, 404, 'unknown workout');

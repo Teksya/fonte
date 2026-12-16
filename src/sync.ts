@@ -22,6 +22,8 @@ import { photos } from './photos.ts';
 import { Meal } from './enums.ts';
 
 type Row = Record<string, any>;
+/** The body measurements in cm, besides the waist (migration 0027). */
+const MEASUREMENTS = ['neck_cm', 'shoulders_cm', 'chest_cm', 'arm_cm', 'forearm_cm', 'hips_cm', 'thigh_cm', 'calf_cm'] as const;
 type Kind = 'exercise' | 'routine' | 'workout' | 'body_metric' | 'food_entry' | 'my_food';
 const TABLE: Record<Kind, 'exercises' | 'routines' | 'workouts' | 'body_metrics' | 'food_entries' | 'my_foods'> = {
     exercise: 'exercises', routine: 'routines', workout: 'workouts', body_metric: 'body_metrics', food_entry: 'food_entries', my_food: 'my_foods',
@@ -339,7 +341,10 @@ async function pushBodyMetric(push: Push, m: Row): Promise<void> {
     const { row, merged } = await match(push, 'body_metric', uuid, push.first ? (candidate) => candidate.date === date : null);
     if (merged) await adoptUuid('body_metric', row!, uuid);
     const time = clientTime(m.updated_at);
-    const values = { date, weight_kg: real(m.weight_kg, 0, 500), waist_cm: real(m.waist_cm, 0, 500), body_fat: real(m.body_fat, 0, 100), notes: text(m.notes, 2000), updated_at: dbStamp(time) };
+    // An app without measurements sends none: the site keeps its own.
+    const sent = m.measurements && typeof m.measurements === 'object' ? m.measurements as Row : null;
+    const measurements = sent ? Object.fromEntries(MEASUREMENTS.map((column) => [column, real(sent[column], 0, 300)])) : {};
+    const values = { date, weight_kg: real(m.weight_kg, 0, 500), waist_cm: real(m.waist_cm, 0, 500), body_fat: real(m.body_fat, 0, 100), notes: text(m.notes, 2000), ...measurements, updated_at: dbStamp(time) };
     if (!row) await mine('body_metrics').insert({ ...values, uuid, created_at: now() });
     else if (!merged && time > serverTime(row)) await mine('body_metrics').where('id', row.id).update(values);
     else push.force('body_metric', row.id);
@@ -477,7 +482,7 @@ async function pull(since: number, push: Push | null): Promise<Omit<SyncResponse
 
     const body_metrics = (await changed('body_metric', since, forced('body_metric'))).map((row) => ({
         uuid: row.uuid, date: String(row.date).slice(0, 10), weight_kg: finite(row.weight_kg), waist_cm: finite(row.waist_cm), body_fat: finite(row.body_fat),
-        notes: row.notes ?? null, updated_at: isoTime(row.updated_at),
+        notes: row.notes ?? null, measurements: Object.fromEntries(MEASUREMENTS.map((column) => [column, finite(row[column])])), updated_at: isoTime(row.updated_at),
     }));
     const food_entries = (await changed('food_entry', since, forced('food_entry'))).map((row) => ({
         uuid: row.uuid, date: String(row.date).slice(0, 10), meal: row.meal ?? null, label: row.label, kcal: finite(row.kcal), protein: finite(row.protein),

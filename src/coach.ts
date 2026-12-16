@@ -708,13 +708,13 @@ ${await trainingSnapshot()}` },
  * An answer in a JSON shape after the model used tools (to look things up): its own short system prompt, no training
  * data. The round trips count as one request of `kind`, with all their tokens.
  */
-export async function toolAnswer(kind: AiKind, system: string, request: string, tools: any[], schema: Record<string, unknown>, maxTokens = 4000, maxIterations = 6): Promise<unknown> {
+export async function toolAnswer(kind: AiKind, system: string, request: string | unknown[], tools: any[], schema: Record<string, unknown>, maxTokens = 4000, maxIterations = 6, effort: 'medium' | 'high' = 'medium'): Promise<unknown> {
     await assertAiAllowed(kind);
     const runner = anthropic().beta.messages.toolRunner({
         model: MODEL,
         max_tokens: maxTokens,
         ...FALLBACK,
-        output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+        output_config: { effort, format: { type: 'json_schema', schema } },
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         tools,
         max_iterations: maxIterations,

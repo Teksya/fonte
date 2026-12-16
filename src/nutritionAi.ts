@@ -24,7 +24,21 @@ Règles :
 - Cherche plusieurs aliments en même temps (plusieurs appels search_foods dans le même tour). Formule les recherches comme la table : nom simple, état (« cuit », « cru »), sans marque.
 - Choisis l'entrée qui correspond vraiment (cuit ou cru, avec ou sans matière grasse). Les recettes et aliments de l'utilisateur passent avant la table quand ils correspondent.
 - Les poids sont ceux de l'aliment tel qu'il est choisi (pâtes cuites : poids cuit). Une quantité non donnée : une portion réaliste d'adulte ; utilise les portions indiquées par la recherche (1 œuf = 50 g).
-- Seulement si rien ne correspond dans la base : ref = null, et donne toi-même des valeurs pour 100 g réalistes.`;
+- Seulement si rien ne correspond dans la base : ref = null, et donne toi-même des valeurs pour 100 g réalistes.
+- confidence : « haute » si l'aliment et sa quantité sont sûrs, « moyenne » si la quantité est approximative, « basse » si l'aliment ou la quantité sont devinés.`;
+
+// The photo adds what a picture needs: what is really visible, and how to judge an amount from it.
+const PHOTO_SYSTEM = `${ESTIMATE_SYSTEM}
+
+Le repas est donné en photo (avec parfois une précision écrite, qui prime sur ce que tu crois voir).
+- Note seulement ce qui est visible, ou ce que la précision ajoute. N'invente pas d'accompagnement, de dessert ou de boisson.
+- Pour les quantités, sers-toi des repères de la photo : une assiette plate fait environ 26 cm de diamètre (à dessert 20 cm, creuse 22 cm), une fourchette 19 cm, un verre 20 à 25 cl, une canette 33 cl, un poing environ 250 ml. Juge la surface ET l'épaisseur ou la hauteur de chaque aliment.
+- Repères de poids : une assiette de féculents cuits bien remplie 250 à 300 g, un steak haché 100 à 125 g, un blanc de poulet 120 à 150 g, une tranche de pain 30 à 40 g, une part de pizza (1/8) 100 à 120 g.
+- Pense à ce qui ne se voit pas bien : l'huile ou le beurre de cuisson (aliment brillant, poêlé, frit : 5 à 15 g de matière grasse), la sauce, la vinaigrette, le fromage fondu. Ajoute-les comme aliments à part.
+- Un emballage avec une étiquette lisible : sers-toi du nom et du poids indiqués.
+- Plusieurs assiettes : seulement la portion d'une personne, sauf si la précision dit autre chose.
+- Si la photo ne montre pas de nourriture, ou est trop floue pour reconnaître les aliments : items vide, et note qui l'explique.
+- note : une phrase sur la principale incertitude (quantité cachée, sauce, ce qu'il faut vérifier), même si tout semble clair.`;
 
 const ESTIMATE_SCHEMA = {
     type: 'object', additionalProperties: false,
@@ -35,11 +49,12 @@ const ESTIMATE_SCHEMA = {
             type: 'array',
             items: {
                 type: 'object', additionalProperties: false,
-                required: ['food', 'ref', 'grams', 'kcal_100g', 'protein_100g', 'carbs_100g', 'fat_100g'],
+                required: ['food', 'ref', 'grams', 'confidence', 'kcal_100g', 'protein_100g', 'carbs_100g', 'fat_100g'],
                 properties: {
                     food: { type: 'string', description: 'L\'aliment tel que l\'utilisateur l\'a décrit : « 2 œufs », « assiette de pâtes ».' },
                     ref: { type: ['string', 'null'], description: 'Référence trouvée avec search_foods (ciqual:…, mine:…, recipe:…), null si rien ne correspond.' },
                     grams: { type: 'number', description: 'Poids mangé, en grammes.' },
+                    confidence: { type: 'string', enum: ['haute', 'moyenne', 'basse'], description: 'Certitude sur l\'aliment et sa quantité.' },
                     kcal_100g: { type: ['number', 'null'], description: 'Seulement si ref est null : valeurs estimées pour 100 g. Sinon null.' },
                     protein_100g: { type: ['number', 'null'] },
                     carbs_100g: { type: ['number', 'null'] },
@@ -51,7 +66,8 @@ const ESTIMATE_SCHEMA = {
     },
 } as const;
 
-export type EstimateItem = { food: string; name: string; ref: string | null; grams: number; kcal: number; protein: number; carbs: number; fat: number; source: 'ciqual' | 'mine' | 'recipe' | 'estimate' };
+export type Confidence = 'haute' | 'moyenne' | 'basse';
+export type EstimateItem = { food: string; name: string; ref: string | null; grams: number; kcal: number; protein: number; carbs: number; fat: number; source: 'ciqual' | 'mine' | 'recipe' | 'estimate'; confidence: Confidence };
 export type MealEstimate = { label: string; items: EstimateItem[]; kcal: number; protein: number; carbs: number; fat: number; note: string | null };
 
 const searchFoodsTool = betaTool({
@@ -77,12 +93,13 @@ export async function figuresOf(answer: { label?: unknown; items?: unknown; note
         const grams = Math.min(3000, Math.max(0, Number(raw?.grams) || 0));
         if (!grams) continue;
         const choice = raw?.ref ? await foodChoice(String(raw.ref)) : null;
+        const confidence: Confidence = raw?.confidence === 'haute' || raw?.confidence === 'basse' ? raw.confidence : 'moyenne';
         if (choice?.per100) {
             const amount = amountOf(choice, grams, 'g');
-            items.push({ food: String(raw.food ?? choice.name).slice(0, 80), name: choice.name, ref: choice.ref, grams, kcal: n0(amount.values.kcal), protein: n1(amount.values.protein), carbs: n1(amount.values.carbs), fat: n1(amount.values.fat), source: choice.kind });
+            items.push({ food: String(raw.food ?? choice.name).slice(0, 80), name: choice.name, ref: choice.ref, grams, kcal: n0(amount.values.kcal), protein: n1(amount.values.protein), carbs: n1(amount.values.carbs), fat: n1(amount.values.fat), source: choice.kind, confidence });
         } else {
             const f = grams / 100;
-            items.push({ food: String(raw?.food ?? 'Aliment').slice(0, 80), name: String(raw?.food ?? 'Aliment').slice(0, 80), ref: null, grams, kcal: n0(Number(raw?.kcal_100g) * f), protein: n1(Number(raw?.protein_100g) * f), carbs: n1(Number(raw?.carbs_100g) * f), fat: n1(Number(raw?.fat_100g) * f), source: 'estimate' });
+            items.push({ food: String(raw?.food ?? 'Aliment').slice(0, 80), name: String(raw?.food ?? 'Aliment').slice(0, 80), ref: null, grams, kcal: n0(Number(raw?.kcal_100g) * f), protein: n1(Number(raw?.protein_100g) * f), carbs: n1(Number(raw?.carbs_100g) * f), fat: n1(Number(raw?.fat_100g) * f), source: 'estimate', confidence });
         }
     }
     const sum = (key: 'kcal' | 'protein' | 'carbs' | 'fat') => items.reduce((total, item) => total + item[key], 0);
@@ -101,6 +118,34 @@ export async function estimateMeal(description: string): Promise<MealEstimate> {
     const answer = await toolAnswer('nutrition', ESTIMATE_SYSTEM, `Repas à noter : « ${text} »`, [searchFoodsTool], ESTIMATE_SCHEMA as unknown as Record<string, unknown>, 4000, 5) as any;
     const estimate = await figuresOf(answer ?? {}, text);
     if (!estimate.items.length) throw new Error('L\'IA n\'a reconnu aucun aliment.');
+    return estimate;
+}
+
+/** No food recognised in a photo: the message is the AI's note (blurry, not a meal…), shown to the user as is. */
+export class UnreadablePhotoError extends Error {}
+
+/** A meal photo the AI can read: JPEG, PNG or WebP in base64, 5 MB at most (the API's limit for one image). */
+export type MealPhoto = { data: string; mediaType: 'image/jpeg' | 'image/png' | 'image/webp' };
+
+export function mealPhoto(data: unknown, mediaType: unknown): MealPhoto | null {
+    const type = mediaType === 'image/png' || mediaType === 'image/webp' ? mediaType : 'image/jpeg';
+    const base64 = typeof data === 'string' ? data.replace(/^data:[^,]*,/, '').replace(/\s/g, '') : '';
+    if (!base64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return null;
+    if (base64.length * 0.75 > 5 * 1024 * 1024) throw new Error('Photo trop lourde (5 Mo au plus).');
+    return { data: base64, mediaType: type };
+}
+
+/** Energy and macronutrients of a meal in a photo, with an optional written detail (« sans la sauce », « 200 g de riz »). */
+export async function estimateMealPhoto(photo: MealPhoto, detail?: string): Promise<MealEstimate> {
+    const text = String(detail ?? '').trim().slice(0, 600);
+    const request = [
+        { type: 'image', source: { type: 'base64', media_type: photo.mediaType, data: photo.data } },
+        { type: 'text', text: text ? `Repas en photo. Précision : « ${text} »` : 'Repas en photo.' },
+    ];
+    // Reading a plate and judging amounts takes more thought than a sentence: higher effort.
+    const answer = await toolAnswer('nutrition', PHOTO_SYSTEM, request, [searchFoodsTool], ESTIMATE_SCHEMA as unknown as Record<string, unknown>, 6000, 6, 'high') as any;
+    const estimate = await figuresOf(answer ?? {}, text || 'Repas en photo');
+    if (!estimate.items.length) throw new UnreadablePhotoError(estimate.note ?? 'L\'IA n\'a reconnu aucun aliment sur la photo.');
     return estimate;
 }
 
