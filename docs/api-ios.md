@@ -316,7 +316,7 @@ Demande l'accès à l'IA (les administrateurs sont prévenus, comme depuis Régl
   "enabled": true,
   "model": "Claude Opus 5.5",
   "messages": [
-    { "id": 41, "role": "user", "text": "Archive mes anciennes séances types", "createdAt": "2026-12-14T08:00:00Z", "actions": [], "did": [] },
+    { "id": 41, "role": "user", "text": "Archive mes anciennes séances types", "createdAt": "2026-12-14T08:00:00Z", "actions": [], "did": [], "reported": false },
     {
       "id": 42,
       "role": "assistant",
@@ -334,7 +334,8 @@ Demande l'accès à l'IA (les administrateurs sont prévenus, comme depuis Régl
           "confirmLabel": "Confirmer"
         }
       ],
-      "did": ["Confirmation demandée"]
+      "did": ["Confirmation demandée"],
+      "reported": false
     }
   ],
   "profile": "niveau : intermédiaire\nobjectif : force",
@@ -351,6 +352,7 @@ Demande l'accès à l'IA (les administrateurs sont prévenus, comme depuis Régl
 - `text` : du Markdown pour le coach (gras, puces, titres `###`), du texte brut pour l'utilisateur.
 - `did` : ce que le coach a fait pendant sa réponse (les pastilles au-dessus de son message sur le site).
 - `actions` : les cartes « Confirmer / Annuler » sous le message. `status` : `pending`, `done` ou `cancelled`. `label` : le titre de la carte (`Archivage (réversible)`, `Suppression définitive`, `Ajout à l'historique`). `danger` : suppression définitive, bouton rouge `confirmLabel` = `Supprimer` ; sinon `Confirmer`. `added` : ajout d'une séance à l'historique. `result` : le texte affiché une fois la carte traitée (`"2 séance(s) type archivée(s)."`, `"Annulé."`).
+- `reported` : la réponse a été signalée par le compte et le signalement n'est pas encore traité (voir `POST /api/ios/coach/messages/:id/report`). Toujours `false` pour un message de l'utilisateur.
 - `profile` : « Ce qu'il sait de toi », une ligne `clé : valeur` par information, `null` s'il ne sait rien. `profileItems` : la même chose en liste.
 - `suggestions` : les idées de questions du site.
 - `firstAsk` : le message préparé à la fin de l'inscription sur le site, à envoyer tout de suite comme un message tapé (`POST /api/ios/coach`). Il n'est donné qu'une fois.
@@ -362,8 +364,8 @@ Corps `{ "message": "Mon développé couché stagne, je fais quoi ?" }` (4 000 c
 ```json
 {
   "messages": [
-    { "id": 43, "role": "user", "text": "Mon développé couché stagne, je fais quoi ?", "createdAt": "2026-12-14T08:05:00Z", "actions": [], "did": [] },
-    { "id": 44, "role": "assistant", "text": "**Passe 3 semaines en 5 × 5 à 77,5 kg.**\n\n- …", "createdAt": "2026-12-14T08:05:00Z", "actions": [], "did": ["Historique lu : Développé couché"] }
+    { "id": 43, "role": "user", "text": "Mon développé couché stagne, je fais quoi ?", "createdAt": "2026-12-14T08:05:00Z", "actions": [], "did": [], "reported": false },
+    { "id": 44, "role": "assistant", "text": "**Passe 3 semaines en 5 × 5 à 77,5 kg.**\n\n- …", "createdAt": "2026-12-14T08:05:00Z", "actions": [], "did": ["Historique lu : Développé couché"], "reported": false }
   ]
 }
 ```
@@ -390,6 +392,32 @@ Pas de corps. Réponse :
 - `ok` : la carte est dans l'état demandé (`done` pour confirmer, `cancelled` pour annuler). Une carte déjà traitée renvoie son état actuel (`ok: false` si ce n'est pas celui demandé).
 - Action inconnue : `404` `"Action introuvable."`. Échec : `500` `{ "error": "Échec : rien n'a été modifié.", "ok": false, "status": "error", "message": "Échec : rien n'a été modifié." }`.
 - Une carte confirmée change des données du site (archivage, suppression, séance ajoutée) : lancer une synchro ensuite.
+
+#### `POST /api/ios/coach/messages/:id/report`
+
+Signale une réponse du coach aux administrateurs (règles d'Apple sur les contenus générés : chaque réponse de l'IA doit pouvoir être signalée). Ouvert à tous les comptes, sans les portes IA : même avec l'IA désactivée depuis, une ancienne réponse se signale. Corps, tout facultatif :
+
+```json
+{ "reason": "dangereux", "text": "Il me conseille 10 séries de 50 au squat." }
+```
+
+- `reason` : `choquant` (contenu choquant), `dangereux` (conseil dangereux ou faux) ou `autre` ; absent : `autre`. Autre valeur : `422` `"Motif inconnu : choquant, dangereux, autre."`.
+- `text` : les précisions de l'utilisateur, coupées à 500 caractères ; `null` ou absent si rien. Pas un texte : `422`.
+
+Réponse :
+
+```json
+{ "ok": true }
+```
+
+- Seulement une réponse du coach (`role` `assistant`) de ce compte : un message de l'utilisateur, d'un autre compte ou inconnu donne `404` `"Message introuvable."`.
+- Une copie de la réponse est gardée avec le signalement : il reste lisible si la conversation est effacée ensuite.
+- Signaler à nouveau la même réponse tant que le premier signalement n'est pas traité ne crée rien de plus, et renvoie aussi `{ "ok": true }`. Le message passe à `"reported": true` dans `GET /api/ios/coach`.
+- Les administrateurs sont prévenus (cloche du site) et traitent le signalement sur la page Signalements, sous 24 heures (conditions d'utilisation).
+
+Dans l'app : un bouton « Signaler » sous chaque réponse du coach (menu contextuel ou bouton discret), qui demande le motif et des précisions facultatives, puis affiche « Signalée ».
+
+Un profil public se signale depuis sa page (`/u/<pseudo>`, lien « Signaler ce profil » en bas), sans compte : rien à faire dans l'API.
 
 ### Nutrition
 

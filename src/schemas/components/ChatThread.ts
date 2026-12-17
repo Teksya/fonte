@@ -7,15 +7,16 @@ import { actionsOf, askCoach, resetConversation, takeFirstAsk, type CoachAction 
 import { cancelCoachAction, runCoachAction } from '../../cleanup.ts';
 import { AiLimitError } from '../../quota.ts';
 import { db, mine, own } from '../../database.ts';
+import { reportCoachMessage, reportedCoachMessages } from '../../reports.ts';
 
 // Navette (Heroicons) icons of the chat: no emoji.
 const ICONS = {
     coach: icon('o-chat-bubble-left-right', { size: 'md' }), user: icon('o-user', { size: 'md' }), check: icon('m-check', { size: 'sm' }),
     warning: icon('o-exclamation-triangle', { size: 'sm' }), plus: icon('o-plus-circle', { size: 'sm' }), archive: icon('o-archive-box', { size: 'sm' }), stop: icon('m-stop', { size: 'sm' }),
-    speaker: icon('o-speaker-wave', { size: 'sm' }), mic: icon('o-microphone', { size: 'sm' }), micButton: icon('o-microphone', { size: 'md' }), idea: icon('o-light-bulb', { size: 'md' }),
+    speaker: icon('o-speaker-wave', { size: 'sm' }), flag: icon('o-flag', { size: 'sm' }), mic: icon('o-microphone', { size: 'sm' }), micButton: icon('o-microphone', { size: 'md' }), idea: icon('o-light-bulb', { size: 'md' }),
 };
 
-type Bubble = { role: 'user' | 'assistant'; html: string; text: string; events: string[]; time: string; actions: CoachAction[] };
+type Bubble = { id?: number; role: 'user' | 'assistant'; html: string; text: string; events: string[]; time: string; actions: CoachAction[]; reported?: boolean };
 
 const time = (value: string) => new Date(value.replace(' ', 'T') + 'Z').toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: process.env.APP_TIMEZONE ?? 'Europe/Paris' });
 const html = (markdown: string) => sanitizeHtml(markdownToHtml(markdown));
@@ -78,6 +79,7 @@ const STYLE = `
 @keyframes chat-pulse{0%{box-shadow:0 0 0 0 rgb(220 38 38 / .5)}70%{box-shadow:0 0 0 10px rgb(220 38 38 / 0)}100%{box-shadow:0 0 0 0 rgb(220 38 38 / 0)}}
 .chat-listen{font-size:.72rem;border:0;background:transparent;color:var(--gray-500);cursor:pointer;padding:0 .3rem;text-align:left}
 .chat-listen:hover{color:var(--primary-600)}
+.chat-tools{display:flex;flex-wrap:wrap;gap:.25rem}.chat-reported{font-size:.72rem;color:var(--gray-500);padding:0 .3rem}
 .chat-voice-hint{margin:0 .9rem .35rem;font-size:.75rem;color:#dc2626;font-weight:600}
 .chat-send{flex:none;width:2.3rem;height:2.3rem;border-radius:999px;border:0;background:var(--primary-500);color:#fff;display:grid;place-items:center;cursor:pointer}
 .chat-send:disabled{opacity:.4;cursor:default}
@@ -101,7 +103,7 @@ export class ChatThread extends Component {
     }
 
     getExposedMethods(): string[] {
-        return ['send', 'reset', 'confirmAction', 'cancelAction'];
+        return ['send', 'reset', 'confirmAction', 'cancelAction', 'report'];
     }
 
     isRenderlessMethod(method: string): boolean {
@@ -114,7 +116,8 @@ export class ChatThread extends Component {
         try {
             const reply = await askCoach(message);
             const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
-            return { ok: true, bubble: { role: 'assistant', html: html(reply.answer), text: reply.answer, events: reply.events, time: time(now), actions: reply.actions } };
+            const saved = await mine('coach_messages').where('role', 'assistant').orderBy('id', 'desc').first('id');
+            return { ok: true, bubble: { id: saved ? Number(saved.id) : undefined, role: 'assistant', html: html(reply.answer), text: reply.answer, events: reply.events, time: time(now), actions: reply.actions } };
         } catch (error) {
             console.error('Coach IA :', error);
             const reason = error instanceof AiLimitError ? error.message
@@ -134,6 +137,11 @@ export class ChatThread extends Component {
         return cancelCoachAction(Number(id));
     }
 
+    /** Reports an answer of the coach to the administrators (src/reports.ts). */
+    async report(id: unknown, text: unknown): Promise<{ ok: boolean }> {
+        return { ok: await reportCoachMessage(Number(id), 'autre', typeof text === 'string' ? text : null) };
+    }
+
     async reset(): Promise<void> {
         await resetConversation();
     }
@@ -146,8 +154,9 @@ export class ChatThread extends Component {
             const messageId = actionRows.find((r) => r.id === action.id)!.message_id;
             actionsByMessage.set(messageId, [...(actionsByMessage.get(messageId) ?? []), action]);
         }
+        const reported = await reportedCoachMessages();
         const bubbles: Bubble[] = rows.map((row) => ({
-            role: row.role, text: row.role === 'user' ? row.content : '', html: row.role === 'assistant' ? html(row.content) : '',
+            id: row.id, reported: reported.has(Number(row.id)), role: row.role, text: row.role === 'user' ? row.content : '', html: row.role === 'assistant' ? html(row.content) : '',
             events: row.events ? JSON.parse(row.events) : [], time: time(row.created_at), actions: actionsByMessage.get(row.id) ?? [],
         }));
         // The message asked at the end of the onboarding: sent by the browser right away, like a typed one.
@@ -210,6 +219,12 @@ export class ChatThread extends Component {
             m.actions = m.actions.map((x) => x.id === a.id ? { ...x, status: res.status, result: res.result } : x);
             this.acting = null;
         },
+        async flag(m) {
+            const why = window.prompt('Signaler cette réponse du coach aux administrateurs. Qu’est-ce qui ne va pas ? (facultatif)');
+            if (why === null) return;
+            try { const res = await this.$report({ id: m.id, text: why }); if (res?.ok) m.reported = true; else this.error = 'Signalement impossible.' }
+            catch (e) { this.error = 'Connexion perdue : réessaie.' }
+        },
         async ask(text) {
             text = (text ?? this.draft).trim();
             if (!text || this.busy) return;
@@ -248,7 +263,11 @@ export class ChatThread extends Component {
                         </div>
                     </template>
                     <div class="chat-meta" x-text="(m.role === 'user' ? 'Toi' : 'Coach') + ' · ' + m.time"></div>
-                    <button type="button" class="chat-listen" x-show="m.role !== 'user' && window.speechSynthesis" x-on:click="speak(i)"><span class="chat-ico" x-show="speaking === i">${ICONS.stop}Arrêter la lecture</span><span class="chat-ico" x-show="speaking !== i">${ICONS.speaker}Écouter</span></button>
+                    <div class="chat-tools" x-show="m.role !== 'user'">
+                        <button type="button" class="chat-listen" x-show="window.speechSynthesis" x-on:click="speak(i)"><span class="chat-ico" x-show="speaking === i">${ICONS.stop}Arrêter la lecture</span><span class="chat-ico" x-show="speaking !== i">${ICONS.speaker}Écouter</span></button>
+                        <button type="button" class="chat-listen" x-show="m.id && !m.reported" x-on:click="flag(m)"><span class="chat-ico">${ICONS.flag}Signaler</span></button>
+                        <span class="chat-reported chat-ico" x-show="m.reported" x-cloak>${ICONS.flag}Signalée</span>
+                    </div>
                 </div>
             </div>
         </template>
