@@ -135,7 +135,8 @@ Les variables de `.env` :
 1. **Les e-mails** : renseigner `SMTP_URL` et `MAIL_FROM`, puis tester une inscription.
 2. **Les sauvegardes** : la copie quotidienne est sur le même disque que la base. Copie `database/backups/` ailleurs, régulièrement.
 3. **Le coach IA** : un nouveau compte n'y a pas accès. Il le demande depuis Réglages ; l'administrateur reçoit une notification et l'ouvre dans « Comptes », colonne « Coach IA ».
-4. **Les pages légales** : relire `/mentions-legales`, `/confidentialite` et `/conditions` après chaque changement d'hébergeur, de service d'e-mails ou de fonctionnalité qui touche aux données.
+4. **Les signalements** : un profil public se signale depuis sa page, une réponse du coach depuis le chat (site et iPhone). L'administrateur reçoit une notification et le traite dans « Signalements » (masquer le profil, ou marquer comme traité) : les conditions d'utilisation promettent une réponse sous 24 heures.
+5. **Les pages légales** : relire `/mentions-legales`, `/confidentialite` et `/conditions` après chaque changement d'hébergeur, de service d'e-mails ou de fonctionnalité qui touche aux données.
 
 ## 🗂️ Structure du projet
 

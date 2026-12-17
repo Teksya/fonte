@@ -35,6 +35,9 @@ export async function deleteAccount(userId: number): Promise<void> {
     await db.transaction(async (trx) => {
         for (const table of USER_TABLES) await trx(table).where('user_id', userId).delete();
         await trx('notifications').where('notifiable_id', userId).delete();
+        // Reports about the account go with what they were about; its own reports stay, without its name.
+        await trx('reports').where('target_user_id', userId).delete();
+        await trx('reports').where('reporter_user_id', userId).update({ reporter_user_id: null });
         await trx('users').where('id', userId).delete();
     });
     for (const file of files) {

@@ -9,6 +9,7 @@ import { currentUserId, withUser } from './context.ts';
 import { db, mine } from './database.ts';
 import { Muscle } from './enums.ts';
 import { kg, shortDate } from './gym.ts';
+import { profileReportForm, REPORT_STYLE } from './reports.ts';
 import { recentRecords, setsPerMuscle, trainingMinutes, weekStreak, weekSummary } from './stats.ts';
 
 /** What a profile can show, in the order of the page. */
@@ -260,6 +261,7 @@ h2{margin:0;font-size:16px;font-weight:600}.sub{margin:2px 0 16px;color:#71717a;
 .cta a{display:inline-block;padding:12px 20px;border-radius:10px;background:#fafafa;color:#18181b;font-weight:600;text-decoration:none;white-space:nowrap}
 .cta a:hover{background:#e4e4e7}
 footer{margin-top:24px;text-align:center;font-size:12px;color:#a1a1aa}footer a{color:inherit}
+${REPORT_STYLE}
 @media (max-width:640px){.who{gap:16px}.avatar{width:72px;height:72px;font-size:24px}h1{font-size:24px}.card{padding:20px}}
 @media (prefers-color-scheme:dark){
 body{background:#09090b;color:#fafafa}.stat,.card{background:#18181b;border-color:rgba(250,250,250,.08)}
@@ -275,7 +277,8 @@ body{background:#09090b;color:#fafafa}.stat,.card{background:#18181b;border-colo
 ${stats.length ? `<section class="stats">${stats.join('')}</section>` : ''}
 ${muscles}${lifts}${recent}${empty}
 <section class="cta"><div><h2>Toi aussi, note tes séances</h2><p>${app} suit tes charges, tes records et tes muscles travaillés. C'est gratuit.</p></div><a href="/app/register">Créer mon profil</a></section>
-<footer><a href="/mentions-legales">Mentions légales</a> · <a href="/confidentialite">Confidentialité</a> · <a href="/conditions">Conditions d'utilisation</a></footer>
+<footer><a href="/mentions-legales">Mentions légales</a> · <a href="/confidentialite">Confidentialité</a> · <a href="/conditions">Conditions d'utilisation</a>
+${profileReportForm(profile.slug)}</footer>
 </main>
 ${data.muscles.length ? `<script type="module">
 import mount from '/js/muscle-map.js';

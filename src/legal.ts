@@ -9,7 +9,7 @@ const field = (name: string) => (value(name) ? e(value(name)) : '<mark>à compl�
 const app = () => e(process.env.APP_NAME ?? 'Fonte');
 const url = () => e((process.env.APP_URL ?? '').replace(/\/$/, '') || 'cette adresse');
 export const minAge = () => Number(process.env.MIN_AGE) || 15;
-const UPDATED = '28 novembre 2026';
+const UPDATED = '17 décembre 2026';
 
 /** Publisher block, shared by the three pages. */
 function publisher(): string {
@@ -85,6 +85,7 @@ export function privacyPage(): string {
 <tr><td>Santé</td><td>Poids, mensurations, photos de progression, journal alimentaire (calories, protéines, glucides, lipides), besoins calculés, allergies et préférences alimentaires.</td></tr>
 <tr><td>Coach IA</td><td>Tes messages, ses réponses, ses bilans, ce qu'il retient de toi, le nombre de demandes et de jetons utilisés par jour (pour les limites d'usage).</td></tr>
 <tr><td>Profil public</td><td>Seulement si tu l'actives : pseudo, nom affiché, bio, photo de profil, et les parties que tu choisis de montrer.</td></tr>
+<tr><td>Signalements</td><td>Si tu signales un profil public ou une réponse du coach : le motif, tes précisions et, si tu es connecté, ton compte. Ton adresse IP n'est pas conservée.</td></tr>
 <tr><td>Technique</td><td>Les appareils abonnés aux notifications de fin de repos, les cookies et le stockage local décrits plus bas.</td></tr>
 </table>
 <p>Le poids, les mensurations, les photos et le journal alimentaire sont des <strong>données de santé</strong> au sens de l'article 9 du RGPD.</p>
@@ -119,6 +120,7 @@ export function privacyPage(): string {
 <li>Copies de sauvegarde automatiques de la base : 14 jours, puis écrasées. Une donnée supprimée disparaît donc de toutes les copies en 14 jours au plus.</li>
 <li>Copie de sécurité faite avant une restauration de sauvegarde que tu demandes : conservée sur le serveur, et effacée avec ton compte.</li>
 <li>Compteurs d'usage de l'IA : tant que ton compte existe.</li>
+<li>Signalements : tant que le compte signalé existe ; ceux que tu as faits perdent le lien avec ton compte quand tu le supprimes.</li>
 <li>Données transmises à Anthropic : conservées par Anthropic pendant la durée prévue par ses conditions commerciales, puis supprimées.</li>
 </ul>
 
@@ -193,27 +195,31 @@ export function termsPage(): string {
 <li>Tenter d'accéder aux données d'autres comptes, de contourner les limites d'usage ou la sécurité, ou de perturber le service.</li>
 <li>Utiliser le service de façon automatisée, ou pour revendre l'accès au coach IA.</li>
 <li>Ajouter des photos ou des contenus illicites, ou qui ne sont pas les tiens.</li>
+<li>Montrer sur ton profil public (nom, pseudo, bio, photo) un contenu choquant, haineux, violent, à caractère sexuel, harcelant ou trompeur, de la publicité, ou te faire passer pour quelqu'un d'autre.</li>
 </ul>
 
 <h2>7. Tes contenus</h2>
 <p>Tes séances, notes, mesures et photos t'appartiennent. Tu autorises l'éditeur à les stocker et à les traiter uniquement pour te fournir le service, comme le décrit la <a href="/confidentialite">politique de confidentialité</a>. Tu peux les télécharger ou les supprimer à tout moment.</p>
 
-<h2>8. Disponibilité et responsabilité</h2>
+<h2>8. Signalements</h2>
+<p>Tout contenu contraire à ces conditions peut être signalé : un profil public avec le lien « Signaler ce profil » en bas de sa page, sans compte, et une réponse du coach IA avec « Signaler », sur le site comme dans l'app iPhone. Tu peux aussi écrire à ${field('LEGAL_CONTACT')}. Chaque signalement est examiné par un administrateur sous 24 heures : un profil qui ne respecte pas ces conditions est masqué, et le compte qui l'a publié peut être suspendu.</p>
+
+<h2>9. Disponibilité et responsabilité</h2>
 <ul>
 <li>Le service est fourni en l'état, sans garantie de disponibilité permanente : il peut être interrompu pour maintenance, panne ou cas de force majeure. Une sauvegarde quotidienne est faite, mais garde aussi ta propre sauvegarde (page « Mes données »).</li>
 <li>Dans les limites permises par la loi, l'éditeur n'est pas responsable des blessures ou dommages résultant de l'utilisation des programmes, des calculs ou des conseils du coach, ni de la perte de données due à un événement extérieur. Rien dans ces conditions ne limite la responsabilité de l'éditeur pour faute lourde ou dolosive, ni les droits que la loi te garantit.</li>
 </ul>
 
-<h2>9. Suspension et fin</h2>
+<h2>10. Suspension et fin</h2>
 <ul>
 <li>Tu peux supprimer ton compte à tout moment (Réglages, « Supprimer mon compte ») : toutes tes données sont effacées.</li>
 <li>L'éditeur peut suspendre l'accès au coach IA ou au compte en cas de non-respect de ces conditions, après t'avoir prévenu sauf urgence. En cas d'arrêt du service, tu es prévenu au moins 30 jours avant, pour télécharger tes données.</li>
 </ul>
 
-<h2>10. Modifications des conditions</h2>
+<h2>11. Modifications des conditions</h2>
 <p>Ces conditions peuvent évoluer. La date de mise à jour est indiquée en haut de la page ; en cas de changement important, tu en es informé dans l'application et tu restes libre de supprimer ton compte.</p>
 
-<h2>11. Droit applicable et litiges</h2>
+<h2>12. Droit applicable et litiges</h2>
 <p>Ces conditions sont soumises au droit français. En cas de désaccord, écris d'abord à ${field('LEGAL_CONTACT')} pour trouver une solution amiable. À défaut, les tribunaux français sont compétents, dans le respect des règles qui protègent les consommateurs.</p>
 `);
 }
