@@ -204,8 +204,13 @@ export async function fpQRCredentials(userId: number): Promise<{ number: string;
 export async function fpConnect(userId: number, email: string, password: string): Promise<void> {
     const fpRes = await fpFetch('login/contact', { body: { email, password } });
     if (!fpRes.ok) {
-        const err = await fpRes.json().catch(() => ({})) as Row;
-        throw new Error(err.error ?? err.message ?? 'Identifiants Fitness Park refusés.');
+        const bodyText = await fpRes.text().catch(() => '');
+        const isWaf = /ERROR: The request could not be satisfied|cloudfront|Request blocked/i.test(bodyText);
+        console.error(`[fitnesspark] login/contact -> HTTP ${fpRes.status}${isWaf ? ' (WAF CloudFront bloque l\'IP du serveur)' : ''} ; corps: ${bodyText.slice(0, 300)}`);
+        let parsed: Row = {};
+        try { parsed = JSON.parse(bodyText); } catch { /* HTML WAF page */ }
+        if (isWaf) throw new Error(`Fitness Park bloque ce serveur (WAF, HTTP ${fpRes.status}). Utilise l'import manuel.`);
+        throw new Error(parsed.error ?? parsed.message ?? `Identifiants Fitness Park refusés (HTTP ${fpRes.status}).`);
     }
     const auth = await fpRes.json() as { token?: string; refresh_token?: string; expires_in?: number };
     if (!auth.token || !auth.refresh_token) throw new Error('Réponse inattendue de Fitness Park.');

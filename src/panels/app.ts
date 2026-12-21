@@ -33,7 +33,8 @@ export default Panel.make()
     .registration(FonteRegister)
     .passwordReset()
     // A new account confirms its email address before using the app (link sent by email).
-    .emailVerification()
+    // SKIP_EMAIL_VERIFICATION=1 makes it not required (test servers with no SMTP): accounts work right after sign-up.
+    .emailVerification(undefined, process.env.SKIP_EMAIL_VERIFICATION !== '1')
     // Profile page in the full layout (sections, with the navigation).
     .profile(EditProfile, false)
     // Two-factor authentication, set up by each user on their profile: an authenticator app (with recovery codes), a code by email or a security key.
