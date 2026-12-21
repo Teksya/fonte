@@ -14,6 +14,7 @@ import { legalPage, privacyPage, termsPage } from './legal.ts';
 import { calendarFeed } from './calendar.ts';
 import { withUser } from './context.ts';
 import { api } from './api.ts';
+import { fitnessParkApi } from './fitnesspark.ts';
 import { iosApi, iosConnect } from './ios.ts';
 import { userMiddleware } from './tokens.ts';
 import { avatars, avatarVisible, publicProfilePage } from './publicProfile.ts';
@@ -49,6 +50,7 @@ const panels = await discoverPanels(new URL('./panels/', import.meta.url));
 app.use(userMiddleware(async (req) => (panels[0] ? panels[0].user(req) : null)));
 // The iPhone app: sign-in (/ios/connexion gives a token to the app) and its JSON API (sync, coach, nutrition, reviews).
 if (panels[0]) app.use(iosConnect(panels[0]));
+app.use('/api/ios/fitnesspark', fitnessParkApi);
 app.use('/api/ios', iosApi);
 // JSON endpoints for the phone (offline workout, notifications, exports).
 app.use('/api', api);
