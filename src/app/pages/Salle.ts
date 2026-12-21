@@ -1,7 +1,7 @@
 // Gym membership: connect a Fitness Park account and show the entry QR code.
 // The QR is generated client-side (HMAC-SHA256 via Web Crypto) from number + externalId stored server-side.
 import { Action } from '@navette-js/actions';
-import { fillSchema, TextInput } from '@navette-js/forms';
+import { TextInput } from '@navette-js/forms';
 import { Notification, Page } from '@navette-js/panels';
 import { Actions, Html, Section, type Schema } from '@navette-js/schemas';
 import { uid } from '../../context.ts';
@@ -34,8 +34,8 @@ export class Salle extends Page {
         }
     }
 
-    async mount(): Promise<void> {
-        fillSchema(this.getSchema('form'), this.data);
+    formSchema(schema: Schema): Schema {
+        return schema;
     }
 
     contentSchema(schema: Schema): Schema {
