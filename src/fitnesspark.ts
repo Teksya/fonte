@@ -157,3 +157,59 @@ router.delete('/', async (_req: Request, res: Response) => {
 });
 
 export const fitnessParkApi = router;
+
+// ---------- Helpers for the Navette page (Salle.ts) ----------
+
+const getSettingFor = async (userId: number, key: string): Promise<string | null> => {
+    const row = await db('user_settings').where({ user_id: userId, key }).first('value');
+    return row?.value ?? null;
+};
+
+const saveFor = (userId: number, key: string, value: string) =>
+    db('user_settings').insert({ user_id: userId, key, value }).onConflict(['user_id', 'key']).merge();
+
+export async function fpStatus(userId: number): Promise<{ connected: boolean; email: string | null }> {
+    const email = await getSettingFor(userId, 'fp_email');
+    const number = await getSettingFor(userId, 'fp_number');
+    return { connected: Boolean(email && number), email: email ?? null };
+}
+
+export async function fpQRCredentials(userId: number): Promise<{ number: string; externalId: string } | null> {
+    const number = await getSettingFor(userId, 'fp_number');
+    const externalId = await getSettingFor(userId, 'fp_external_id');
+    if (!number || !externalId) return null;
+    return { number, externalId };
+}
+
+export async function fpConnect(userId: number, email: string, password: string): Promise<void> {
+    const fpRes = await fpFetch('login/contact', { body: { email, password } });
+    if (!fpRes.ok) {
+        const err = await fpRes.json().catch(() => ({})) as Row;
+        throw new Error(err.error ?? err.message ?? 'Identifiants Fitness Park refusés.');
+    }
+    const auth = await fpRes.json() as { token?: string; refresh_token?: string; expires_in?: number };
+    if (!auth.token || !auth.refresh_token) throw new Error('Réponse inattendue de Fitness Park.');
+    const data = { token: auth.token, refreshToken: auth.refresh_token, expiresAt: Date.now() + (auth.expires_in ?? 3600) * 1000 };
+    await saveFor(userId, 'fp_tokens', encrypt(JSON.stringify(data)));
+    await saveFor(userId, 'fp_email', email);
+    await saveFor(userId, 'fp_password', encrypt(password));
+    const meRes = await fpFetch('api/me', { token: auth.token });
+    if (!meRes.ok) throw new Error('Impossible de récupérer le profil Fitness Park.');
+    const me = await meRes.json() as Row;
+    const identificatorId = me.identificator_id ?? me.identificatorId;
+    if (!identificatorId) throw new Error('Pas d\'identifiant QR trouvé sur le profil.');
+    const idRes = await fpFetch(`api/identificator/${identificatorId}`, { token: auth.token });
+    if (!idRes.ok) throw new Error('Impossible de récupérer les données du QR.');
+    const idData = await idRes.json() as Row;
+    const number = idData.number ?? '';
+    const externalId = String(idData.external_id ?? idData.externalId ?? '');
+    if (!number || !externalId) throw new Error('Données QR incomplètes.');
+    await saveFor(userId, 'fp_number', number);
+    await saveFor(userId, 'fp_external_id', externalId);
+}
+
+export async function fpDisconnect(userId: number): Promise<void> {
+    for (const key of ['fp_tokens', 'fp_email', 'fp_password', 'fp_number', 'fp_external_id']) {
+        await db('user_settings').where({ user_id: userId, key }).delete();
+    }
+}
