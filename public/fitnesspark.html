@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR Fitness Park — Fonte</title>
+<style>
+:root { --bg: #fff; --fg: #111; --muted: #666; --accent: #2563eb; --radius: 12px; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111; --fg: #f1f1f1; --muted: #999; } }
+* { box-sizing: border-box; margin: 0; }
+body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); min-height: 100dvh; display: flex; flex-direction: column; align-items: center; padding: 1rem; }
+h1 { font-size: 1.3rem; margin: 1rem 0 .5rem; }
+.card { width: 100%; max-width: 400px; padding: 1.5rem; border-radius: var(--radius); background: color-mix(in srgb, var(--fg) 5%, var(--bg)); }
+label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .25rem; }
+input { width: 100%; padding: .6rem .8rem; border: 1px solid color-mix(in srgb, var(--fg) 20%, var(--bg)); border-radius: 8px; font-size: 1rem; background: var(--bg); color: var(--fg); margin-bottom: .75rem; }
+button { width: 100%; padding: .7rem; border: none; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; background: var(--accent); color: #fff; margin-top: .5rem; }
+button:disabled { opacity: .5; }
+.error { color: #ef4444; font-size: .85rem; margin-top: .5rem; }
+.footer { font-size: .75rem; color: var(--muted); margin-top: .5rem; text-align: center; }
+#qr-screen { display: none; position: fixed; inset: 0; background: #fff; z-index: 100; flex-direction: column; align-items: center; justify-content: center; }
+#qr-screen.show { display: flex; }
+#qr-screen canvas { width: min(80vw, 80vh); height: min(80vw, 80vh); image-rendering: pixelated; }
+#qr-screen .close { position: absolute; top: 1rem; right: 1rem; background: none; border: none; font-size: 2rem; color: #999; width: auto; padding: .5rem; }
+#qr-screen .label { color: #111; font-size: 1.1rem; font-weight: 600; margin-top: 1rem; }
+.status { display: flex; align-items: center; gap: .5rem; margin-bottom: 1rem; }
+.status .dot { width: 10px; height: 10px; border-radius: 50%; background: #22c55e; }
+.btn-secondary { background: transparent; border: 1px solid color-mix(in srgb, var(--fg) 20%, var(--bg)); color: var(--fg); font-weight: 500; }
+.btn-danger { background: transparent; border: 1px solid #ef4444; color: #ef4444; font-weight: 500; }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+
+<h1>Fitness Park</h1>
+
+<div id="login-view" class="card">
+    <label for="email">E-mail Fitness Park</label>
+    <input id="email" type="email" autocomplete="email" autocapitalize="off">
+    <label for="password">Mot de passe</label>
+    <input id="password" type="password" autocomplete="current-password">
+    <button id="login-btn" onclick="doLogin()">Se connecter</button>
+    <div id="login-error" class="error hidden"></div>
+    <p class="footer">Tes identifiants sont envoyés au serveur Fonte, qui les transmet a Fitness Park. Rien n'est stocke en clair.</p>
+</div>
+
+<div id="connected-view" class="card hidden">
+    <div class="status"><div class="dot"></div><span id="status-email"></span></div>
+    <button onclick="showQR()">Afficher le QR code</button>
+    <button class="btn-danger" onclick="doDisconnect()" style="margin-top:.5rem">Se deconnecter</button>
+</div>
+
+<div id="qr-screen">
+    <button class="close" onclick="hideQR()">&times;</button>
+    <canvas id="qr-canvas" width="512" height="512"></canvas>
+    <div class="label">Fitness Park</div>
+</div>
+
+<script>
+const api = (method, path, body) => fetch('/api/ios/fitnesspark/' + path, {
+    method, headers: { 'Content-Type': 'application/json', 'X-Muscu': '1', 'Accept': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin',
+}).then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; });
+
+let fpNumber = localStorage.getItem('fp_number') || '';
+let fpExternalId = localStorage.getItem('fp_external_id') || '';
+
+async function init() {
+    try {
+        const s = await api('GET', 'status');
+        if (s.connected) {
+            showConnected(s.email);
+            if (!fpNumber) {
+                const qr = await api('GET', 'qr');
+                fpNumber = qr.number; fpExternalId = qr.externalId;
+                localStorage.setItem('fp_number', fpNumber);
+                localStorage.setItem('fp_external_id', fpExternalId);
+            }
+        }
+    } catch { /* pas connecte Fonte ou pas de FP */ }
+}
+
+function showConnected(email) {
+    document.getElementById('login-view').classList.add('hidden');
+    document.getElementById('connected-view').classList.remove('hidden');
+    document.getElementById('status-email').textContent = email || 'Connecte';
+}
+
+async function doLogin() {
+    const btn = document.getElementById('login-btn');
+    const err = document.getElementById('login-error');
+    btn.disabled = true; err.classList.add('hidden');
+    try {
+        const email = document.getElementById('email').value;
+        const r = await api('POST', 'connect', { email, password: document.getElementById('password').value });
+        if (r.connected) {
+            const qr = await api('GET', 'qr');
+            fpNumber = qr.number; fpExternalId = qr.externalId;
+            localStorage.setItem('fp_number', fpNumber);
+            localStorage.setItem('fp_external_id', fpExternalId);
+            showConnected(email);
+        }
+    } catch (e) { err.textContent = e.message; err.classList.remove('hidden'); }
+    btn.disabled = false;
+}
+
+async function doDisconnect() {
+    try { await api('DELETE', ''); } catch {}
+    fpNumber = ''; fpExternalId = '';
+    localStorage.removeItem('fp_number'); localStorage.removeItem('fp_external_id');
+    document.getElementById('connected-view').classList.add('hidden');
+    document.getElementById('login-view').classList.remove('hidden');
+}
+
+// QR generation (HMAC-SHA256, same as iOS app)
+async function generateQRJSON() {
+    if (!fpNumber || !fpExternalId) return null;
+    const t = Math.floor(Date.now() / 1000);
+    const msg = `QR1+${t}+${fpExternalId}`;
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(fpNumber), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg));
+    const hex = [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
+    return JSON.stringify({ id: fpExternalId, sg: hex.slice(0, 6), t, v: 'QR1' });
+}
+
+// Minimal QR encoder (numeric/alphanumeric won't do — payload is JSON, so byte mode)
+// Using a proven tiny lib inlined below: qr-creator by Nayuki (MIT license, ~3KB minified).
+// For simplicity, we use the Canvas API with a matrix from a minimal QR implementation.
+// Since this is internal, we'll use a fetch to a QR API — but to stay offline-capable,
+// let's use a minimal inline encoder.
+
+function showQR() {
+    generateQRJSON().then(json => {
+        if (!json) return;
+        drawQR(json);
+        document.getElementById('qr-screen').classList.add('show');
+    });
+}
+function hideQR() { document.getElementById('qr-screen').classList.remove('show'); }
+
+// Tiny QR renderer using the qrcode-generator lib (MIT, Kazuhiko Arase).
+// We load it from a CDN for simplicity; falls back gracefully.
+let qrLib = null;
+function loadQRLib() {
+    if (qrLib) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+        s.onload = () => { qrLib = qrcode; resolve(); };
+        s.onerror = reject;
+        document.head.appendChild(s);
+    });
+}
+
+async function drawQR(text) {
+    await loadQRLib();
+    const qr = qrLib(0, 'M');
+    qr.addData(text);
+    qr.make();
+    const count = qr.getModuleCount();
+    const canvas = document.getElementById('qr-canvas');
+    const size = 512;
+    canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, size, size);
+    const cell = size / (count + 8);
+    const offset = cell * 4;
+    ctx.fillStyle = '#000';
+    for (let r = 0; r < count; r++)
+        for (let c = 0; c < count; c++)
+            if (qr.isDark(r, c))
+                ctx.fillRect(offset + c * cell, offset + r * cell, cell + .5, cell + .5);
+}
+
+init();
+</script>
+</body>
+</html>

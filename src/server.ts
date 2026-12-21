@@ -79,6 +79,8 @@ app.get('/calendar/:file', async (req, res) => {
 app.get('/confidentialite', (_req, res) => { res.type('html').send(privacyPage()); });
 app.get('/mentions-legales', (_req, res) => { res.type('html').send(legalPage()); });
 app.get('/conditions', (_req, res) => { res.type('html').send(termsPage()); });
+// Fitness Park QR: a standalone page (not a Navette page) that uses the session cookie and the fitnesspark API.
+app.get('/app/fitnesspark', (_req, res) => { res.sendFile('fitnesspark.html', { root: 'public' }); });
 app.get('/', (_req, res) => res.redirect('/app'));
 // Old address of the app (installed shortcuts, calendar links): sent to the new one.
 app.use('/admin', (req, res) => res.redirect(301, '/app' + (req.url === '/' ? '' : req.url)));
