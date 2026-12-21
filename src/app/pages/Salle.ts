@@ -3,9 +3,8 @@
 import { Action } from '@navette-js/actions';
 import { fillSchema, TextInput } from '@navette-js/forms';
 import { Notification, Page } from '@navette-js/panels';
-import { Actions, Callout, Html, Section, Text, type Schema } from '@navette-js/schemas';
+import { Actions, Html, Section, type Schema } from '@navette-js/schemas';
 import { uid } from '../../context.ts';
-import { db } from '../../database.ts';
 import { fpConnect, fpDisconnect, fpStatus, fpQRCredentials } from '../../fitnesspark.ts';
 
 export class Salle extends Page {
@@ -49,7 +48,6 @@ export class Salle extends Page {
                     .schema([
                         Html.make(() => qrWidget(this._fpNumber, this._fpExternalId)),
                         Actions.make([
-                            Action.make('showQR').label('Plein écran').icon('o-arrows-pointing-out').url('/app/fitnesspark').openUrlInNewTab(),
                             Action.make('disconnect').label('Se déconnecter').icon('o-arrow-right-start-on-rectangle').color('danger')
                                 .requiresConfirmation()
                                 .modalDescription('Tu pourras te reconnecter quand tu veux.')
@@ -98,50 +96,62 @@ export class Salle extends Page {
     }
 }
 
-/** Inline HTML + JS that renders the QR code and refreshes it every 30 seconds. */
 function qrWidget(number: string, externalId: string): string {
     if (!number || !externalId) return '<p style="color:var(--gray-500)">Données QR non disponibles.</p>';
-    // Escape for safe embedding in JS string literals.
     const n = number.replace(/'/g, "\\'");
     const eid = externalId.replace(/'/g, "\\'");
     return `
+<style>
+#fp-overlay{display:none;position:fixed;inset:0;z-index:99999;background:#fff;flex-direction:column;align-items:center;justify-content:center}
+#fp-overlay.open{display:flex}
+#fp-overlay canvas{image-rendering:pixelated;width:min(80vw,80vh);height:min(80vw,80vh)}
+#fp-overlay .close{position:absolute;top:1rem;right:1rem;font-size:2rem;background:none;border:none;cursor:pointer;color:#333;line-height:1}
+</style>
 <div id="fp-qr-container" style="text-align:center;padding:1rem 0">
-    <canvas id="fp-qr-canvas" width="280" height="280" style="image-rendering:pixelated;border-radius:8px;background:#fff;max-width:280px"></canvas>
-    <p style="margin-top:.5rem;font-size:.75rem;color:var(--gray-500)">Se met à jour toutes les 30 secondes</p>
+    <canvas id="fp-qr-canvas" width="280" height="280" style="image-rendering:pixelated;border-radius:8px;background:#fff;max-width:280px;cursor:pointer" title="Agrandir"></canvas>
+    <p style="margin-top:.5rem;font-size:.75rem;color:var(--gray-500)">Touche le QR pour l'agrandir</p>
+</div>
+<div id="fp-overlay">
+    <button class="close" aria-label="Fermer">&times;</button>
+    <canvas id="fp-qr-big" width="600" height="600"></canvas>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"><\/script>
 <script>
 (function(){
     const fpNumber = '${n}';
     const fpExternalId = '${eid}';
-    async function render() {
+    const overlay = document.getElementById('fp-overlay');
+    document.getElementById('fp-qr-canvas').addEventListener('click', function(){ overlay.classList.add('open'); renderBig(); });
+    overlay.querySelector('.close').addEventListener('click', function(){ overlay.classList.remove('open'); });
+    overlay.addEventListener('click', function(e){ if(e.target===overlay) overlay.classList.remove('open'); });
+    document.addEventListener('keydown', function(e){ if(e.key==='Escape') overlay.classList.remove('open'); });
+
+    async function hmacQR(extId, num) {
         const t = Math.floor(Date.now() / 1000);
-        const msg = 'QR1+' + t + '+' + fpExternalId;
-        const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(fpNumber), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+        const msg = 'QR1+' + t + '+' + extId;
+        const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(num), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
         const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg));
         const hex = [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
-        const json = JSON.stringify({ id: fpExternalId, sg: hex.slice(0, 6), t: t, v: 'QR1' });
-        const qr = qrcode(0, 'M');
-        qr.addData(json);
-        qr.make();
+        return JSON.stringify({ id: extId, sg: hex.slice(0, 6), t: t, v: 'QR1' });
+    }
+
+    function drawQR(canvasId, size, json) {
+        const qr = qrcode(0, 'M'); qr.addData(json); qr.make();
         const count = qr.getModuleCount();
-        const canvas = document.getElementById('fp-qr-canvas');
-        if (!canvas) return;
-        const size = 280;
+        const canvas = document.getElementById(canvasId); if (!canvas) return;
         canvas.width = size; canvas.height = size;
         const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, size, size);
-        const cell = size / (count + 8);
-        const offset = cell * 4;
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
+        const cell = size / (count + 8), offset = cell * 4;
         ctx.fillStyle = '#000';
         for (let r = 0; r < count; r++)
             for (let c = 0; c < count; c++)
-                if (qr.isDark(r, c))
-                    ctx.fillRect(offset + c * cell, offset + r * cell, cell + .5, cell + .5);
+                if (qr.isDark(r, c)) ctx.fillRect(offset + c * cell, offset + r * cell, cell + .5, cell + .5);
     }
-    render();
-    setInterval(render, 30000);
+
+    async function render() { const json = await hmacQR(fpExternalId, fpNumber); drawQR('fp-qr-canvas', 280, json); }
+    async function renderBig() { const json = await hmacQR(fpExternalId, fpNumber); drawQR('fp-qr-big', 600, json); }
+    render(); setInterval(render, 30000);
 })();
 <\/script>`;
 }
