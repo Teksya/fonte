@@ -140,11 +140,23 @@ router.get('/qr', async (_req: Request, res: Response) => {
     res.json({ number, externalId });
 });
 
+// POST /api/ios/fitnesspark/import — store number + externalId directly (no Fitness Park call).
+// The QR only needs these two values; this avoids the CloudFront WAF that blocks server-side login.
+router.post('/import', async (req: Request, res: Response) => {
+    const number = String(req.body?.number ?? '').trim();
+    const externalId = String(req.body?.externalId ?? req.body?.external_id ?? '').trim();
+    if (!number || !externalId) { fail(res, 422, 'number et externalId requis.'); return; }
+    await save(uid(), 'fp_number', number);
+    await save(uid(), 'fp_external_id', externalId);
+    res.json({ connected: true, externalId });
+});
+
 // GET /api/ios/fitnesspark/status — connected or not.
 router.get('/status', async (_req: Request, res: Response) => {
     const email = await getSetting('fp_email');
     const number = await getSetting('fp_number');
-    res.json({ connected: Boolean(email && number), email: email ?? null });
+    const externalId = await getSetting('fp_external_id');
+    res.json({ connected: Boolean(number && externalId), email: email ?? null });
 });
 
 // DELETE /api/ios/fitnesspark — disconnect.
@@ -171,7 +183,15 @@ const saveFor = (userId: number, key: string, value: string) =>
 export async function fpStatus(userId: number): Promise<{ connected: boolean; email: string | null }> {
     const email = await getSettingFor(userId, 'fp_email');
     const number = await getSettingFor(userId, 'fp_number');
-    return { connected: Boolean(email && number), email: email ?? null };
+    const externalId = await getSettingFor(userId, 'fp_external_id');
+    return { connected: Boolean(number && externalId), email: email ?? null };
+}
+
+export async function fpImport(userId: number, number: string, externalId: string): Promise<void> {
+    const n = number.trim(), e = externalId.trim();
+    if (!n || !e) throw new Error('number et externalId requis.');
+    await saveFor(userId, 'fp_number', n);
+    await saveFor(userId, 'fp_external_id', e);
 }
 
 export async function fpQRCredentials(userId: number): Promise<{ number: string; externalId: string } | null> {

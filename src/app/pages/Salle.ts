@@ -5,7 +5,7 @@ import { TextInput } from '@navette-js/forms';
 import { Notification, Page } from '@navette-js/panels';
 import { Actions, Html, Section, type Schema } from '@navette-js/schemas';
 import { uid } from '../../context.ts';
-import { fpConnect, fpDisconnect, fpStatus, fpQRCredentials } from '../../fitnesspark.ts';
+import { fpConnect, fpImport, fpDisconnect, fpStatus, fpQRCredentials } from '../../fitnesspark.ts';
 
 export class Salle extends Page {
     static slug = 'salle';
@@ -87,7 +87,25 @@ export class Salle extends Page {
                                     Notification.make().success().title('Connecté à Fitness Park').send();
                                     this.redirect('/app/salle');
                                 } catch (error: any) {
-                                    Notification.make().danger().title('Connexion refusée').body(error?.message ?? 'Erreur inconnue').send();
+                                    Notification.make().danger().title('Connexion refusée')
+                                        .body(`${error?.message ?? 'Erreur inconnue'} — si Fitness Park bloque le serveur, utilise l'import manuel.`).send();
+                                }
+                            }),
+                        Action.make('fpImport').label('Import manuel').icon('o-clipboard-document').color('gray')
+                            .modalHeading('Import manuel')
+                            .modalDescription('Récupère number et externalId avec le client Python sur PC, puis colle-les ici.')
+                            .schema([
+                                TextInput.make('number').label('number (ton numéro de membre)').required(),
+                                TextInput.make('externalId').label('externalId').required(),
+                            ])
+                            .modalSubmitActionLabel('Importer')
+                            .action(async ({ data }: any) => {
+                                try {
+                                    await fpImport(uid(), String(data.number ?? ''), String(data.externalId ?? ''));
+                                    Notification.make().success().title('QR importé').send();
+                                    this.redirect('/app/salle');
+                                } catch (error: any) {
+                                    Notification.make().danger().title('Import impossible').body(error?.message ?? 'Erreur inconnue').send();
                                 }
                             }),
                     ]).key('fpConnectActions'),
