@@ -34,10 +34,6 @@ export class Salle extends Page {
         }
     }
 
-    formSchema(schema: Schema): Schema {
-        return schema;
-    }
-
     contentSchema(schema: Schema): Schema {
         if (this._fpConnected) {
             return schema.components([
@@ -70,14 +66,18 @@ export class Salle extends Page {
                 .icon('o-building-office')
                 .description('Connecte ton compte Fitness Park pour afficher ton QR code d\'entrée directement dans Fonte.')
                 .schema([
-                    TextInput.make('fp_email').label('E-mail Fitness Park').email(),
-                    TextInput.make('fp_password').label('Mot de passe').password(),
                     Actions.make([
                         Action.make('fpConnect').label('Se connecter').icon('o-arrow-right-end-on-rectangle').color('primary')
-                            .schema([])
-                            .action(async () => {
-                                const email = String(this.data.fp_email ?? '').trim();
-                                const password = String(this.data.fp_password ?? '');
+                            .modalHeading('Compte Fitness Park')
+                            .modalDescription('Tes identifiants servent une seule fois pour récupérer ton QR. Ils sont stockés chiffrés sur le serveur Fonte.')
+                            .schema([
+                                TextInput.make('fp_email').label('E-mail Fitness Park').email().required(),
+                                TextInput.make('fp_password').label('Mot de passe').password().required(),
+                            ])
+                            .modalSubmitActionLabel('Se connecter')
+                            .action(async ({ data }: any) => {
+                                const email = String(data.fp_email ?? '').trim();
+                                const password = String(data.fp_password ?? '');
                                 if (!email || !password) {
                                     Notification.make().danger().title('Renseigne ton e-mail et ton mot de passe.').send();
                                     return;
