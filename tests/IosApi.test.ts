@@ -1,5 +1,6 @@
 // The iPhone app over HTTP: sign-in (/ios/connexion), bearer tokens, the cookie path of the web API left as it was, the
-// sync round trip, and the AI routes' gates (never reaching the Claude API: refused before, or stopped by the quota).
+// sync round trip, the AI routes' gates (never reaching the Claude API: refused before, or stopped by the quota), and the
+// account pages (public profile, settings, my data, account deletion).
 import './setup.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -11,6 +12,8 @@ import panel from '../src/panels/app.ts';
 import { api } from '../src/api.ts';
 import { iosApi, iosConnect } from '../src/ios.ts';
 import { createToken, hashToken, userMiddleware } from '../src/tokens.ts';
+import { avatars, avatarVisible, savePublicProfile } from '../src/publicProfile.ts';
+import { userOfCalendarToken } from '../src/settings.ts';
 
 delete process.env.COACH_API_KEY;
 const app = express();
@@ -18,6 +21,7 @@ app.use(userMiddleware((req) => panel.user(req)));
 app.use(iosConnect(panel));
 app.use('/api/ios', iosApi);
 app.use('/api', api);
+app.use('/avatars', async (req, res, next) => { if (await avatarVisible(req.path)) next(); else res.status(404).send('Not found'); }, avatars.serve());
 const server = app.listen(0);
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -205,4 +209,160 @@ test('DELETE /api/ios/token signs the phone out', async () => {
     assert.deepEqual(await (await call('/api/ios/token', { method: 'DELETE', token: spare })).json(), { ok: true });
     assert.equal((await call('/api/ios/ai', { token: spare })).status, 401);
     assert.equal((await call('/api/ios/ai', { token })).status, 200, 'the other tokens still work');
+});
+
+// A 1×1 PNG.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+test('public profile: read, save with the checks of the page, photo sent in base64', async () => {
+    const first = await (await call('/api/ios/public-profile', { token })).json();
+    assert.deepEqual({ ...first, sections: undefined }, { enabled: false, slug: '', suggestedSlug: 'paul', name: 'Paul', bio: '', avatar: null, url: null, sections: undefined });
+    assert.deepEqual(first.sections[0], { key: 'stats', label: 'Mes chiffres des 7 derniers jours (séances, séries, volume, temps)', shown: true });
+    assert.deepEqual(first.sections.filter((s: any) => s.shown).map((s: any) => s.key), ['stats', 'streak', 'muscles', 'records']);
+
+    await savePublicProfile(other, { enabled: true, slug: 'zoe-ios', name: 'Zoé', bio: '', avatar: null, sections: [] });
+    const put = (body: unknown) => call('/api/ios/public-profile', { method: 'PUT', token, body });
+    const taken = await put({ slug: 'zoe-ios' });
+    assert.equal(taken.status, 422);
+    assert.deepEqual(await taken.json(), { error: 'Ce pseudo est déjà pris.' });
+    assert.match((await (await put({ slug: 'A b' })).json()).error, /lettres minuscules/);
+    assert.equal((await put({ bio: 'x'.repeat(161) })).status, 422);
+    assert.equal((await put({ sections: ['stats', 'weight'] })).status, 422);
+    assert.equal((await put({ enabled: 'oui' })).status, 422);
+    assert.equal((await db('user_settings').where({ user_id: user, key: 'public_slug' })).length, 0, 'nothing saved');
+
+    const saved = await (await put({ enabled: true, slug: 'Paul-iOS', name: 'Paulo', bio: 'Trois séances par semaine', sections: ['records', 'stats'] })).json();
+    assert.equal(saved.slug, 'paul-ios');
+    assert.equal(saved.suggestedSlug, null);
+    assert.equal(saved.url, `${base}/u/paul-ios`);
+    assert.deepEqual(saved.sections.filter((s: any) => s.shown).map((s: any) => s.key), ['stats', 'records']);
+
+    const notImage = await call('/api/ios/public-profile/avatar', { method: 'POST', token, body: { image: Buffer.from('bonjour').toString('base64') } });
+    assert.equal(notImage.status, 422);
+    assert.deepEqual(await notImage.json(), { error: 'Envoie une image JPEG, PNG, GIF ou WebP.' });
+    const tooBig = Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.alloc(4096 * 1024)]).toString('base64');
+    assert.deepEqual(await (await call('/api/ios/public-profile/avatar', { method: 'POST', token, body: { image: tooBig } })).json(), { error: 'La photo dépasse 4 Mo.' });
+    assert.equal((await call('/api/ios/public-profile/avatar', { method: 'POST', token, body: {} })).status, 422);
+
+    const withPhoto = await (await call('/api/ios/public-profile/avatar', { method: 'POST', token, body: { image: `data:image/png;base64,${PNG}` } })).json();
+    assert.match(withPhoto.avatar.url, new RegExp(`^${base}/avatars/u${user}/[0-9a-f-]+\\.png\\?`));
+    assert.match(withPhoto.avatar.expiresAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    assert.equal(withPhoto.avatar.download, '/api/ios/public-profile/avatar');
+    const key = (await db('user_settings').where({ user_id: user, key: 'public_profile' }).first()).value.match(/"avatar":"([^"]+)"/)[1];
+    assert.ok(avatars.exists(key));
+    // The signed URL works while the profile is public; the download route always, with the token.
+    const signed = await fetch(withPhoto.avatar.url);
+    assert.equal(signed.status, 200);
+    const download = await call('/api/ios/public-profile/avatar', { token });
+    assert.equal(download.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()), Buffer.from(PNG, 'base64'));
+
+    // A new photo replaces the old one (deleted); deleting it leaves no file.
+    await call('/api/ios/public-profile/avatar', { method: 'POST', token, body: { image: PNG } });
+    assert.equal(avatars.exists(key), false);
+    const second = (await db('user_settings').where({ user_id: user, key: 'public_profile' }).first()).value.match(/"avatar":"([^"]+)"/)[1];
+    const removed = await (await call('/api/ios/public-profile/avatar', { method: 'DELETE', token })).json();
+    assert.equal(removed.avatar, null);
+    assert.equal(removed.slug, 'paul-ios');
+    assert.equal(avatars.exists(second), false);
+    assert.deepEqual(await (await call('/api/ios/public-profile/avatar', { token })).json(), { error: 'Pas de photo de profil.' });
+});
+
+test('settings: planning, protein goal and calendar link of Réglages', async () => {
+    const settings = await (await call('/api/ios/settings', { token })).json();
+    assert.deepEqual(settings.account, { name: 'Paul', email: 'paul@ios.test' });
+    assert.deepEqual(settings.schedule, { days: [], time: '18:00', duration: 75 });
+    assert.deepEqual(settings.days[0], { value: 'mo', label: 'Lundi' });
+    assert.equal(settings.days.length, 7);
+    assert.deepEqual(settings.proteinGoal, { grams: 120, custom: false });
+    assert.match(settings.calendar.url, new RegExp(`^${base}/calendar/[A-Za-z0-9_-]{20,40}\\.ics$`));
+    assert.equal(settings.calendar.webcal, settings.calendar.url.replace('http:', 'webcal:'));
+    assert.equal(settings.calendar.online, false);
+
+    const put = (body: unknown) => call('/api/ios/settings', { method: 'PUT', token, body });
+    for (const body of [{ schedule: { days: ['lundi'] } }, { schedule: { time: '25:00' } }, { schedule: { duration: 10 } }, { proteinGoal: 10 }, { schedule: { days: ['mo'] }, proteinGoal: 'beaucoup' }]) {
+        assert.equal((await put(body)).status, 422, JSON.stringify(body));
+    }
+    assert.deepEqual((await (await call('/api/ios/settings', { token })).json()).schedule.days, [], 'nothing saved');
+    const saved = await (await put({ schedule: { days: ['fr', 'mo', 'we'], time: '07:30', duration: 60 }, proteinGoal: 150 })).json();
+    assert.deepEqual(saved.schedule, { days: ['mo', 'we', 'fr'], time: '07:30', duration: 60 });
+    assert.deepEqual(saved.proteinGoal, { grams: 150, custom: true });
+    const partial = await (await put({ schedule: { duration: 90 }, proteinGoal: null })).json();
+    assert.deepEqual(partial.schedule, { days: ['mo', 'we', 'fr'], time: '07:30', duration: 90 });
+    assert.equal(partial.proteinGoal.custom, false);
+
+    const oldToken = settings.calendar.url.match(/calendar\/(.+)\.ics$/)[1];
+    const renewed = await (await call('/api/ios/settings/calendar', { method: 'POST', token, body: {} })).json();
+    assert.notEqual(renewed.calendar.url, settings.calendar.url);
+    assert.equal(await userOfCalendarToken(oldToken), null, 'the old link stops working');
+    assert.equal(await userOfCalendarToken(renewed.calendar.url.match(/calendar\/(.+)\.ics$/)[1]), user);
+});
+
+test('my data: the files of the page, history import and backup restore, seen by the next sync', async () => {
+    const csvExport = await call('/api/ios/data/export?format=csv', { token });
+    assert.equal(csvExport.headers.get('content-type'), 'text/csv; charset=utf-8');
+    assert.match(csvExport.headers.get('content-disposition') ?? '', /attachment; filename="?muscu-historique-\d{4}-\d{2}-\d{2}\.csv"?/);
+    const csv = Buffer.from(await csvExport.arrayBuffer()).toString('utf8');
+    assert.match(csv, /^﻿Date,Séance,/, 'with the BOM, for Excel');
+    assert.equal((await call('/api/ios/data/export?format=xml', { token })).status, 422);
+
+    const { cursor } = await (await call('/api/ios/sync', { method: 'POST', token, body: { since: null } })).json();
+    const strong = 'Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE\n'
+        + '2026-03-02 18:00:00,Jambes,1h 5m,Squat,1,100,5,,0,,,8\n'
+        + '2026-03-02 18:00:00,Jambes,1h 5m,Hack Squat (Machine),1,80,10,,0,,,\n';
+    const imported = await (await call('/api/ios/data/import', { method: 'POST', token, body: { format: 'auto', content: strong } })).json();
+    assert.deepEqual(imported, {
+        kind: 'history', title: '1 séance(s) importée(s)', body: '2 séries (format Strong). 1 exercice(s) créé(s) : Hack Squat (Machine).',
+        format: 'strong', formatLabel: 'Strong', workouts: 1, sets: 2, exercises: ['Hack Squat (Machine)'], skipped: 0,
+    });
+    const again = await (await call('/api/ios/data/import', { method: 'POST', token, body: { format: 'strong', content: Buffer.from(strong).toString('base64'), encoding: 'base64' } })).json();
+    assert.equal(again.skipped, 1);
+    assert.equal(again.workouts, 0);
+    const unknown = await call('/api/ios/data/import', { method: 'POST', token, body: { format: 'auto', content: 'a,b\n1,2\n' } });
+    assert.equal(unknown.status, 422);
+    assert.match((await unknown.json()).error, /Format non reconnu/);
+    assert.equal((await call('/api/ios/data/import', { method: 'POST', token, body: { format: 'excel', content: strong } })).status, 422);
+    assert.equal((await call('/api/ios/data/import', { method: 'POST', token, body: { format: 'auto' } })).status, 422);
+
+    // The imported rows reach the phone with the next sync (triggers of migration 0026).
+    const synced = await (await call('/api/ios/sync', { method: 'POST', token, body: { since: cursor } })).json();
+    const workout = synced.workouts.find((w: any) => w.name === 'Jambes');
+    assert.ok(workout, 'the imported workout');
+    assert.equal(workout.entries.length, 2);
+    assert.ok(synced.exercises.some((e: any) => e.name === 'Hack Squat (Machine)'));
+
+    // A backup of the account, then restored: same rows, same uuids, nothing deleted for the phone.
+    const backupResponse = await call('/api/ios/data/export', { token });
+    assert.equal(backupResponse.headers.get('content-type'), 'application/json; charset=utf-8');
+    assert.match(backupResponse.headers.get('content-disposition') ?? '', /muscu-sauvegarde-\d{4}-\d{2}-\d{2}\.json/);
+    const backup = await backupResponse.text();
+    assert.equal(JSON.parse(backup).format, 'muscu-backup');
+    const notBackup = await call('/api/ios/data/import', { method: 'POST', token, body: { format: 'backup', content: '{"hello":1}' } });
+    assert.deepEqual(await notBackup.json(), { error: 'Ce fichier n\'est pas une sauvegarde Fonte.' });
+    const restored = await (await call('/api/ios/data/import', { method: 'POST', token, body: { format: 'backup', content: Buffer.from(backup).toString('base64'), encoding: 'base64' } })).json();
+    assert.equal(restored.kind, 'backup');
+    assert.equal(restored.title, 'Sauvegarde restaurée');
+    assert.match(restored.body, /^\d+ séance\(s\), \d+ série\(s\), \d+ séance\(s\) type, \d+ exercice\(s\)\.$/);
+    assert.equal(restored.workouts, JSON.parse(backup).tables.workouts.length);
+    const after = await (await call('/api/ios/sync', { method: 'POST', token, body: { since: synced.cursor } })).json();
+    assert.ok(after.workouts.some((w: any) => w.uuid === workout.uuid), 'the restored workout comes back, same uuid');
+    assert.ok(!after.deleted.some((d: any) => d.uuid === workout.uuid));
+});
+
+test('DELETE /api/ios/account: the e-mail address typed again, as on the site; never the last administrator', async () => {
+    const [lina] = await db('users').insert({ name: 'Lina', email: 'lina@ios.test', password: '-', email_verified_at: '2026-01-01 00:00:00', role: 'admin' });
+    const linaToken = await createToken(lina, 'iPhone');
+    const wrong = await call('/api/ios/account', { method: 'DELETE', token: linaToken, body: { confirm: 'paul@ios.test' } });
+    assert.equal(wrong.status, 422);
+    assert.deepEqual(await wrong.json(), { error: 'L\'adresse ne correspond pas. Rien n\'a été supprimé.' });
+    assert.equal((await call('/api/ios/account', { method: 'DELETE', token: linaToken })).status, 422);
+    const admin = await call('/api/ios/account', { method: 'DELETE', token: linaToken, body: { confirm: 'lina@ios.test' } });
+    assert.equal(admin.status, 409);
+    assert.match((await admin.json()).error, /seul administrateur/);
+    assert.ok(await db('users').where('id', lina).first());
+
+    await db('users').where('id', lina).update({ role: 'user' });
+    assert.deepEqual(await (await call('/api/ios/account', { method: 'DELETE', token: linaToken, body: { confirm: ' LINA@ios.test ' } })).json(), { ok: true });
+    assert.equal(await db('users').where('id', lina).first(), undefined);
+    assert.equal((await call('/api/ios/settings', { token: linaToken })).status, 401, 'its tokens went with it');
 });

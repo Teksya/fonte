@@ -4,9 +4,9 @@ import { Action } from '@navette-js/actions';
 import { FileUpload, Select, Toggle, type FileUploadEntry } from '@navette-js/forms';
 import { Notification, Page } from '@navette-js/panels';
 import { Actions, Callout, Section, UnorderedList, type Schema } from '@navette-js/schemas';
-import { parseBackup, restoreBackup } from '../../backup.ts';
+import { parseBackup, restoreBackup, restoreSummary } from '../../backup.ts';
 import { ImportSource } from '../../enums.ts';
-import { importHistoryCsv, type ImportFormat } from '../../history.ts';
+import { importHistoryCsv, importSummary, type ImportFormat } from '../../history.ts';
 import { programAction } from '../programAction.ts';
 
 /** Text of the file sent through a FileUpload field with storeFiles(false). */
@@ -45,10 +45,8 @@ export class Donnees extends Page {
                             .modalSubmitActionLabel('Importer')
                             .action(async ({ data }) => {
                                 try {
-                                    const r = await importHistoryCsv(await uploadedText(data.file), (data.format ?? 'auto') as ImportFormat, Boolean(data.pounds));
-                                    const created = r.exercises.length ? ` ${r.exercises.length} exercice(s) créé(s) : ${r.exercises.slice(0, 6).join(', ')}${r.exercises.length > 6 ? '…' : ''}.` : '';
-                                    const skipped = r.skipped ? ` ${r.skipped} séance(s) déjà présente(s) ignorée(s).` : '';
-                                    Notification.make().success().title(`${r.workouts} séance(s) importée(s)`).body(`${r.sets} séries (format ${ImportSource.getLabel(r.format)}).${created}${skipped}`).send();
+                                    const summary = importSummary(await importHistoryCsv(await uploadedText(data.file), (data.format ?? 'auto') as ImportFormat, Boolean(data.pounds)));
+                                    Notification.make().success().title(summary.title).body(summary.body).send();
                                 } catch (error) { fail('Import impossible', error); }
                             }),
                     ]).key('historyActions'),
@@ -66,8 +64,8 @@ export class Donnees extends Page {
                             .modalSubmitActionLabel('Remplacer mes données')
                             .action(async ({ data }) => {
                                 try {
-                                    const r = await restoreBackup(parseBackup(await uploadedText(data.file)));
-                                    Notification.make().success().title('Sauvegarde restaurée').body(`${r.workouts} séance(s), ${r.sets} série(s), ${r.routines} séance(s) type, ${r.exercises} exercice(s).`).send();
+                                    const summary = restoreSummary(await restoreBackup(parseBackup(await uploadedText(data.file))));
+                                    Notification.make().success().title(summary.title).body(summary.body).send();
                                 } catch (error) { fail('Restauration impossible', error); }
                             }),
                     ]).key('backupActions'),

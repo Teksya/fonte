@@ -1,5 +1,6 @@
 // History export (CSV, opens in Excel/Numbers/Sheets) and import from Fonte, Strong or Hevy exports.
 import { mine } from './database.ts';
+import { ImportSource } from './enums.ts';
 import { e1rm, now } from './gym.ts';
 
 // ---------- CSV ----------
@@ -178,4 +179,13 @@ export async function importHistoryCsv(text: string, format: ImportFormat = 'aut
         }
     }
     return { workouts, sets: imported, exercises: created, skipped, format: kind };
+}
+
+export type ImportResult = Awaited<ReturnType<typeof importHistoryCsv>>;
+
+/** What the "Mes données" page (and the iPhone app) tells after an import. */
+export function importSummary(r: ImportResult): { title: string; body: string } {
+    const created = r.exercises.length ? ` ${r.exercises.length} exercice(s) créé(s) : ${r.exercises.slice(0, 6).join(', ')}${r.exercises.length > 6 ? '…' : ''}.` : '';
+    const skipped = r.skipped ? ` ${r.skipped} séance(s) déjà présente(s) ignorée(s).` : '';
+    return { title: `${r.workouts} séance(s) importée(s)`, body: `${r.sets} séries (format ${ImportSource.getLabel(r.format)}).${created}${skipped}` };
 }

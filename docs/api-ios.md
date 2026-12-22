@@ -1,10 +1,10 @@
 # API de l'app iPhone
 
-Ce que le site offre à l'app iPhone (dépôt `fonte-ios`) : la connexion du téléphone au compte, la synchro des données, et les fonctions IA (coach, estimation de repas, plans de repas, bilans). Le code est dans `src/ios.ts` (routes), `src/sync.ts` (synchro), `src/tokens.ts` (jetons) et la migration `0026_add_ios_api.ts`. Les tests : `tests/IosApi.test.ts`, `tests/Sync.test.ts`.
+Ce que le site offre à l'app iPhone (dépôt `fonte-ios`) : la connexion du téléphone au compte, la synchro des données, les fonctions IA (coach, estimation de repas, plans de repas, bilans) et les pages du compte (profil public, réglages, suppression du compte, mes données). Le code est dans `src/ios.ts` (routes), `src/iosAccount.ts` (routes du compte), `src/sync.ts` (synchro), `src/tokens.ts` (jetons) et la migration `0026_add_ios_api.ts`. Les tests : `tests/IosApi.test.ts`, `tests/Sync.test.ts`.
 
 ## Généralités
 
-- Toutes les routes JSON sont sous `/api/ios`. Les requêtes avec un corps envoient `Content-Type: application/json` (25 Mo au plus).
+- Toutes les routes JSON sont sous `/api/ios`. Les requêtes avec un corps envoient `Content-Type: application/json` (25 Mo au plus ; 70 Mo pour [`POST /data/import`](#post-apiiosdataimport)).
 - **Dates et heures** : ISO 8601 en UTC, à la seconde, avec `Z` : `"2026-12-15T18:04:05Z"`. Le serveur accepte aussi ce qu'envoie l'encodeur de `SyncService` (`"2026-12-15T18:04:05.123"`, sans fuseau : lu comme UTC), avec ou sans millisecondes, avec `Z` ou un décalage (`+01:00`).
 - **Jours** : `"AAAA-MM-JJ"` (le jour local de la mesure ou du repas).
 - **Noms des clés** : `snake_case` pour la synchro (les DTO de `SyncService`, `convertToSnakeCase` / `convertFromSnakeCase`), `camelCase` pour les autres routes. Un décodeur `convertFromSnakeCase` lit les deux (une clé sans `_` ne change pas).
@@ -17,8 +17,8 @@ Ce que le site offre à l'app iPhone (dépôt `fonte-ios`) : la connexion du té
 | 401 | Pas de jeton valable (ni de session) : `{ "error": "Non connecté" }`. Le téléphone oublie son jeton et propose de se reconnecter. |
 | 403 | Requête avec le cookie sans `X-Muscu: 1` (`"Requête refusée"`) ; fonction IA fermée, désactivée ou non configurée (voir [Fonctions IA](#fonctions-ia)) ; adresse e-mail pas confirmée (`/ios/connexion`) |
 | 404 | Adresse inconnue (`"Adresse inconnue."`), séance ou action introuvable |
-| 409 | Plan de repas déjà en préparation |
-| 413 | Corps de plus de 25 Mo (`"Envoi trop gros."`) |
+| 409 | Plan de repas déjà en préparation ; suppression du compte du seul administrateur |
+| 413 | Corps de plus de 25 Mo, 70 Mo pour un import (`"Envoi trop gros."`) |
 | 422 | Donnée manquante ou invalide (`"Message vide."`, `"Décris ce que tu as mangé."`…) |
 | 429 | Limite IA du jour atteinte (message de la limite), ou trop de requêtes à l'API Claude |
 | 500 | Erreur du serveur |
@@ -563,6 +563,227 @@ Le dernier bilan de la semaine, ou `null` :
 #### `POST /api/ios/weekly-review`
 
 L'écrit maintenant (la semaine en cours à partir du dimanche 18 h, sinon la précédente ; il remplace celui de la même semaine). Réponse : comme `GET`. Portes IA (`weekly` : un par 7 jours, `429` `"Le bilan de la semaine a déjà été fait."`).
+
+## Compte
+
+Les pages Profil public, Réglages et Mes données du site, sans ce qui touche l'IA (voir [Fonctions IA](#fonctions-ia)) ni la page web elle-même (notifications du navigateur, installation de l'appli web, disposition du tableau de bord). Chaque route reprend le code de la page qu'elle remplace : mêmes contrôles, mêmes messages. Pas d'IA ici.
+
+### Profil public
+
+Une page que tout le monde peut ouvrir sans compte, `https://<site>/u/<pseudo>` (`src/publicProfile.ts`). Elle ne montre rien tant que `enabled` est faux.
+
+#### `GET /api/ios/public-profile`
+
+```json
+{
+  "enabled": true,
+  "slug": "paul-ios",
+  "suggestedSlug": null,
+  "name": "Paulo",
+  "bio": "Trois séances par semaine",
+  "avatar": {
+    "url": "https://fonte.nullpoint.fr/avatars/u3/6f1c2a4e-1b9d-4f37-a1c2-0e5b7d9c3f21.jpg?expires=1765843200&signature=9c1e…",
+    "expiresAt": "2026-12-15T23:00:00Z",
+    "download": "/api/ios/public-profile/avatar"
+  },
+  "sections": [
+    { "key": "stats", "label": "Mes chiffres des 7 derniers jours (séances, séries, volume, temps)", "shown": true },
+    { "key": "streak", "label": "Ma régularité (semaines d'affilée)", "shown": false },
+    { "key": "muscles", "label": "Les muscles travaillés en 3D, 7 derniers jours", "shown": false },
+    { "key": "records", "label": "Mes meilleures charges", "shown": true },
+    { "key": "recent", "label": "Mes dernières séances", "shown": false },
+    { "key": "since", "label": "Ma date d'inscription", "shown": false }
+  ],
+  "url": "https://fonte.nullpoint.fr/u/paul-ios"
+}
+```
+
+- `slug` : `""` tant que le profil n'a jamais été enregistré ; `suggestedSlug` est alors le pseudo que la page propose (tiré du nom, avec un numéro s'il est pris), sinon `null`. `url` : `null` sans pseudo.
+- `name` : le nom affiché, le prénom du compte par défaut. `bio` : `""` si vide.
+- `sections` : les six parties que la page peut montrer, dans l'ordre de la page, avec leur libellé ; `shown` dit si elle est choisie. Par défaut : `stats`, `streak`, `muscles`, `records`. Jamais montrés : e-mail, poids, mensurations, photos de progression, nutrition, notes, coach.
+- `avatar` : `null` sans photo. `url` est une adresse signée de 6 h (après `expiresAt`, relire le profil) ; elle ne marche que **pendant que le profil est public**. Pour afficher la photo dans l'app quel que soit l'état du profil, utiliser `download` avec le jeton (route suivante).
+
+#### `GET /api/ios/public-profile/avatar`
+
+La photo elle-même (`image/jpeg`, `image/png`, `image/gif` ou `image/webp`), avec le jeton. `404` `{ "error": "Pas de photo de profil." }` sans photo.
+
+#### `PUT /api/ios/public-profile`
+
+Enregistre le profil (bouton « Enregistrer » de la page). Toutes les clés sont facultatives ; celles qui manquent gardent leur valeur.
+
+```json
+{ "enabled": true, "slug": "paul-ios", "name": "Paulo", "bio": "Trois séances par semaine", "sections": ["stats", "records"] }
+```
+
+- `slug` : 3 à 30 caractères, lettres minuscules, chiffres et tirets, sans tiret au début ni à la fin (les majuscules sont mises en minuscules). Absent et jamais choisi : `suggestedSlug` est pris, comme le champ prérempli de la page.
+- `name` : 40 caractères au plus ; `bio` : 160 ; `""` ou `null` les vide. `sections` : les clés de `sections` à montrer (liste complète, l'ordre ne compte pas).
+- Réponse : comme `GET`.
+
+| Cas | Statut | `error` |
+| --- | --- | --- |
+| Pseudo mal formé | 422 | `3 à 30 caractères : lettres minuscules, chiffres et tirets, sans tiret au début ni à la fin.` |
+| Pseudo pris par un autre compte | 422 | `Ce pseudo est déjà pris.` |
+| Pseudo vide | 422 | `Choisis un pseudo.` |
+| Nom ou bio trop longs | 422 | `Le nom affiché fait 40 caractères au plus.`, `La bio fait 160 caractères au plus.` |
+| Partie inconnue | 422 | `Parties inconnues : choisis parmi stats, streak, muscles, records, recent, since.` |
+| `enabled` pas booléen | 422 | `Indique enabled : true ou false.` |
+
+Rien n'est enregistré en cas d'erreur.
+
+#### `POST /api/ios/public-profile/avatar`
+
+Envoie la photo de profil, en base64 (avec ou sans préfixe `data:image/jpeg;base64,`) :
+
+```json
+{ "image": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDA…" }
+```
+
+- Comme le champ de la page : une image JPEG, PNG, GIF ou WebP (reconnue d'après son contenu, pas d'après un nom), **4 Mo au plus** une fois décodée. Le site la range telle quelle (dossier privé `storage/avatars`) : l'app la recadre en carré et la réduit (500 × 500 px, comme le navigateur sur le site) avant l'envoi.
+- L'ancienne photo est supprimée. Si aucun pseudo n'a jamais été enregistré, `suggestedSlug` est enregistré avec la photo (le profil reste privé).
+- Réponse : comme `GET`.
+- `422` : `"Envoie une photo : image en base64 dans « image »."` (vide ou pas du base64), `"Envoie une image JPEG, PNG, GIF ou WebP."`, `"La photo dépasse 4 Mo."`.
+
+#### `DELETE /api/ios/public-profile/avatar`
+
+Retire la photo (le fichier est supprimé). Pas de corps. Réponse : comme `GET`, avec `"avatar": null`.
+
+### Réglages
+
+#### `GET /api/ios/settings`
+
+```json
+{
+  "account": { "name": "Paul", "email": "paul@exemple.fr" },
+  "schedule": { "days": ["mo", "we", "fr"], "time": "18:00", "duration": 75 },
+  "days": [
+    { "value": "mo", "label": "Lundi" }, { "value": "tu", "label": "Mardi" }, { "value": "we", "label": "Mercredi" },
+    { "value": "th", "label": "Jeudi" }, { "value": "fr", "label": "Vendredi" }, { "value": "sa", "label": "Samedi" },
+    { "value": "su", "label": "Dimanche" }
+  ],
+  "proteinGoal": { "grams": 140, "custom": false },
+  "calendar": {
+    "url": "https://fonte.nullpoint.fr/calendar/Xq3vN0aB7kLm2PzR8tYw4cDe.ics",
+    "webcal": "webcal://fonte.nullpoint.fr/calendar/Xq3vN0aB7kLm2PzR8tYw4cDe.ics",
+    "online": true
+  }
+}
+```
+
+- `account` : pour l'affichage et la confirmation de [suppression du compte](#delete-apiiosaccount).
+- `schedule` : le planning de Réglages. `days` : les jours d'entraînement (`mo` … `su`, dans l'ordre de la semaine) ; `time` : l'heure de début, `HH:MM`, heure de Paris ; `duration` : en minutes. Le site place dessus les prochaines séances de la rotation, dans l'agenda abonné. `days` (à la racine) : les choix, avec leur libellé.
+- `proteinGoal` : l'objectif de protéines par jour. `custom: false` : calculé par le site (1,8 g par kg du dernier poids, selon l'objectif ; 120 g sans poids).
+- `calendar` : le lien d'abonnement à l'agenda (`.ics`, mis à jour toutes les heures par l'agenda). `webcal` l'ouvre dans Calendrier (`UIApplication.open`) : iOS propose de s'abonner. Le lien donne accès aux séances sans mot de passe : à garder pour soi. `online` : faux si le site n'est pas en HTTPS (l'agenda ne pourrait pas le joindre).
+
+#### `PUT /api/ios/settings`
+
+Toutes les clés facultatives (dans `schedule` aussi) ; celles qui manquent gardent leur valeur.
+
+```json
+{ "schedule": { "days": ["mo", "we", "fr"], "time": "07:30", "duration": 60 }, "proteinGoal": 150 }
+```
+
+- `proteinGoal` : un entier de 20 à 400 (grammes par jour), ou `null` pour revenir au calcul du site.
+- Réponse : comme `GET`. Tout est vérifié avant d'enregistrer : en cas d'erreur, rien ne change.
+- `422` : `"Jours inconnus : choisis parmi mo, tu, we, th, fr, sa, su."`, `"Heure invalide : HH:MM, par exemple 18:30."`, `"Durée d'une séance : de 15 à 240 minutes."`, `"Objectif de protéines : de 20 à 400 g par jour, ou null pour le calcul automatique."`, `"schedule doit être un objet."`.
+
+#### `POST /api/ios/settings/calendar`
+
+« Nouveau lien » : un nouveau lien d'agenda ; l'ancien cesse de marcher tout de suite (les agendas abonnés devront prendre le nouveau, l'app le dit avant). Pas de corps. Réponse : comme `GET`.
+
+### Suppression du compte
+
+#### `DELETE /api/ios/account`
+
+Comme « Supprimer mon compte » dans Réglages : l'utilisateur retape **son adresse e-mail** (pas son mot de passe ; la casse et les espaces autour ne comptent pas).
+
+```json
+{ "confirm": "paul@exemple.fr" }
+```
+
+Tout est effacé tout de suite et pour de bon (`src/erase.ts`) : séances, programmes, records, mesures, photos, journal, coach, profil public et sa photo, jetons du téléphone. Réponse :
+
+```json
+{ "ok": true }
+```
+
+Ensuite, le jeton ne marche plus (`401`) : l'app oublie le jeton et ses données synchronisées (ou les garde en local, au choix de l'app), puis revient à l'écran de connexion. Proposer d'abord la [sauvegarde](#get-apiiosdataexport).
+
+| Cas | Statut | `error` |
+| --- | --- | --- |
+| Adresse absente ou différente | 422 | `L'adresse ne correspond pas. Rien n'a été supprimé.` |
+| Seul administrateur du site | 409 | `Tu es le seul administrateur : donne ce rôle à un autre compte avant de supprimer le tien.` |
+
+### Mes données
+
+#### `GET /api/ios/data/export`
+
+Les fichiers des boutons de la page, avec le jeton, en téléchargement (`Content-Disposition: attachment`) :
+
+| `?format=` | Fichier | `Content-Type` |
+| --- | --- | --- |
+| `backup` (par défaut) | `muscu-sauvegarde-AAAA-MM-JJ.json` : tout le compte (exercices, séances types, historique, mesures, journal, aliments perso, recettes, coach, réglages), à restaurer avec l'import `backup` | `application/json; charset=utf-8` |
+| `csv` | `muscu-historique-AAAA-MM-JJ.csv` : les séances terminées, une ligne par série (UTF-8 avec BOM, pour Excel), à réimporter avec l'import `muscu` ou `auto` | `text/csv; charset=utf-8` |
+
+Autre format : `422` `"Format d'export inconnu : csv ou backup."`. L'app enregistre le fichier (`fileExporter`, feuille de partage).
+
+#### `POST /api/ios/data/import`
+
+Un fichier choisi dans l'app (`fileImporter`), envoyé dans le JSON (70 Mo au plus pour toute la requête) :
+
+```json
+{ "format": "auto", "content": "Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,…", "encoding": "text", "pounds": false }
+```
+
+- `format` :
+
+  | Valeur | Fichier | Effet |
+  | --- | --- | --- |
+  | `auto` | CSV de Fonte, Strong ou Hevy, reconnu d'après ses colonnes | ajoute l'historique |
+  | `muscu` | CSV « Exporter l'historique » de Fonte | ajoute l'historique |
+  | `strong` | CSV de Strong (Profil › Réglages › Exporter les données) | ajoute l'historique |
+  | `hevy` | CSV de Hevy (Profil › Réglages › Exporter et importer › Exporter les séances) | ajoute l'historique |
+  | `backup` | sauvegarde Fonte (`.json`) | **remplace** toutes les données du compte |
+
+- `content` : le contenu du fichier, en texte (`"encoding": "text"`, par défaut) ou en base64 (`"encoding": "base64"`, plus sûr pour un fichier dont on ne connaît pas l'encodage : il est lu en UTF-8). Taille du fichier : 10 Mo au plus pour un CSV, 50 Mo pour une sauvegarde, comme sur la page.
+- `pounds` : charges du CSV en livres, converties en kg (`false` par défaut). Ignoré pour `backup`.
+- Import d'historique : les séances déjà présentes (même date et heure de début) sont ignorées, donc importer deux fois le même fichier ne crée pas de doublon ; les exercices inconnus sont créés (muscle deviné d'après le nom).
+- Restauration : toutes les données actuelles du compte sont remplacées par celles du fichier (le site garde une copie des données remplacées). L'app demande confirmation avant, comme la page (« Remplacer mes données »).
+
+Réponse d'un import d'historique, avec le message de la page (`title`, `body`) :
+
+```json
+{
+  "kind": "history",
+  "title": "1 séance(s) importée(s)",
+  "body": "2 séries (format Strong). 1 exercice(s) créé(s) : Hack Squat (Machine).",
+  "format": "strong",
+  "formatLabel": "Strong",
+  "workouts": 1,
+  "sets": 2,
+  "exercises": ["Hack Squat (Machine)"],
+  "skipped": 0
+}
+```
+
+`format` : celui qui a été lu (utile avec `auto`) ; `exercises` : les exercices créés ; `skipped` : les séances déjà présentes.
+
+Réponse d'une restauration :
+
+```json
+{ "kind": "backup", "title": "Sauvegarde restaurée", "body": "42 séance(s), 610 série(s), 4 séance(s) type, 37 exercice(s).", "workouts": 42, "sets": 610, "routines": 4, "exercises": 37 }
+```
+
+**Après un import, le téléphone lance une synchro** (`POST /api/ios/sync` avec son curseur) : les lignes créées, modifiées ou supprimées par l'import ont changé de révision (déclencheurs de la migration 0026), elles arrivent dans `workouts`, `exercises`… et `deleted`. Après une restauration, les lignes du fichier gardent leur uuid : celles que le téléphone connaît déjà reviennent comme modifiées, pas supprimées ; celles qui ne sont pas dans le fichier arrivent dans `deleted`. Les réglages restaurés (planning, objectif de protéines) se relisent avec `GET /api/ios/settings`.
+
+| Cas | Statut | `error` |
+| --- | --- | --- |
+| Format inconnu | 422 | `Format d'import inconnu : auto, muscu, strong, hevy, backup.` |
+| Pas de `content` | 422 | `Choisis un fichier.` |
+| `encoding` inconnu | 422 | `encoding : text ou base64.` |
+| Fichier trop gros | 422 | `Fichier trop gros : 10 Mo au plus.` (`50 Mo` pour une sauvegarde) |
+| CSV pas reconnu | 422 | `Format non reconnu : exporte depuis Fonte, Strong ou Hevy (fichier CSV).` |
+| CSV vide, sans série | 422 | `Fichier vide ou illisible.`, `Aucune série trouvée dans ce fichier.` |
+| Pas une sauvegarde | 422 | `Ce fichier n'est pas une sauvegarde Fonte.` (ou `… (JSON illisible).`) |
 
 ## Mise en place sur le serveur
 

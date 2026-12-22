@@ -5,8 +5,7 @@ import { CheckboxList, FileUpload, fillSchema, getSchemaState, Textarea, TextInp
 import { Notification, Page } from '@navette-js/panels';
 import { Actions, EmbeddedSchema, Form, Section, Text, type Schema } from '@navette-js/schemas';
 import { uid } from '../../context.ts';
-import { db } from '../../database.ts';
-import { avatars, getPublicProfile, savePublicProfile, SECTIONS, slugify, slugProblem, userOfSlug, type PublicProfile, type Section as Part } from '../../publicProfile.ts';
+import { avatars, getPublicProfile, savePublicProfile, SECTIONS, suggestSlug, type PublicProfile, type Section as Part } from '../../publicProfile.ts';
 
 const appUrl = () => (process.env.APP_URL ?? `http://localhost:${process.env.PORT ?? 3000}`).replace(/\/$/, '');
 
@@ -28,17 +27,10 @@ export class ProfilPublic extends Page {
     async mount(): Promise<void> {
         fillSchema(this.getSchema('form'), this.data);
         const profile = this._profile!;
-        let slug = profile.slug;
-        if (!slug) {
-            // A first pseudo from the name, made unique with a number when taken.
-            const user = await db('users').where('id', uid()).first('name');
-            const base = slugify(String(user?.name ?? '')).slice(0, 24) || 'athlete';
-            slug = base.length >= 3 ? base : `${base}-fonte`;
-            for (let n = 2; (await userOfSlug(slug)) !== null && (await userOfSlug(slug)) !== uid(); n++) slug = `${base}-${n}`;
-        }
         Object.assign(this.data, {
             enabled: profile.enabled,
-            slug,
+            // A first pseudo from the name when there is none.
+            slug: profile.slug || await suggestSlug(uid()),
             name: profile.name,
             bio: profile.bio,
             avatar: profile.avatar ? { [randomUUID()]: profile.avatar } : {},
