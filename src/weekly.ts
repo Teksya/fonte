@@ -42,7 +42,7 @@ export async function maybeWeeklyReviews(): Promise<void> {
     if (running) return;
     running = true;
     try {
-        for (const userId of (await db('users').pluck('id')).map(Number)) {
+        for (const userId of (await db('users').whereNull('suspended_at').pluck('id')).map(Number)) {
             await withUser(userId, async () => { await loadSettings(userId); await maybeWeeklyReview(); });
         }
     } finally { running = false; }

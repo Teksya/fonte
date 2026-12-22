@@ -21,7 +21,7 @@ export const USER_TABLES = [
 export async function deletionBlocker(userId: number): Promise<string | null> {
     const user = await db('users').where('id', userId).first('role');
     if (!user) return 'Compte introuvable.';
-    if (user.role === 'admin' && Number((await db('users').where('role', 'admin').count({ n: '*' }).first())?.n ?? 0) <= 1) {
+    if (user.role === 'admin' && !(await db('users').where('role', 'admin').whereNull('suspended_at').whereNot('id', userId).first('id'))) {
         return 'Tu es le seul administrateur : donne ce rôle à un autre compte avant de supprimer le tien.';
     }
     return null;

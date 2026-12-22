@@ -96,6 +96,7 @@ export async function regenerateCalendarToken(userId: number = uid()): Promise<s
 /** The account a calendar link belongs to, or null. */
 export async function userOfCalendarToken(token: string): Promise<number | null> {
     if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) return null;
-    const row = await db('user_settings').where({ key: 'calendar_token', value: token }).first('user_id');
+    const row = await db('user_settings').join('users', 'users.id', 'user_settings.user_id').whereNull('users.suspended_at')
+        .where({ 'user_settings.key': 'calendar_token', 'user_settings.value': token }).first('user_settings.user_id');
     return row?.user_id ?? null;
 }

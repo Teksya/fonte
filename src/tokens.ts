@@ -21,7 +21,7 @@ export async function createToken(userId: number, name = 'iPhone'): Promise<stri
 export async function findToken(token: string): Promise<{ id: number; userId: number } | null> {
     if (!/^[A-Za-z0-9_-]{20,200}$/.test(token)) return null;
     const row = await db('api_tokens').join('users', 'users.id', 'api_tokens.user_id')
-        .where('api_tokens.token_hash', hashToken(token)).first('api_tokens.id', 'api_tokens.user_id', 'api_tokens.last_used_at');
+        .where('api_tokens.token_hash', hashToken(token)).whereNull('users.suspended_at').first('api_tokens.id', 'api_tokens.user_id', 'api_tokens.last_used_at');
     if (!row) return null;
     // Last use, at most once a minute (a write per request would be wasted).
     const stamp = now();

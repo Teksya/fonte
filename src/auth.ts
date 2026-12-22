@@ -1,12 +1,26 @@
 // Sign-in pages (login, registration, password reset, email verification): Navette's own forms on the right, and a
 // panel on the left with the brand and one line about the page, drawn through the simple layout's render hooks.
-import { EmailVerificationPrompt, Login, Register, RequestPasswordReset, ResetPassword } from '@navette-js/panels';
+import { EmailVerificationPrompt, Login, Notification, Register, RequestPasswordReset, ResetPassword } from '@navette-js/panels';
 import { e, icon } from '@navette-js/support';
+import { WireError } from '@navette-js/wire';
 
 /** Sign-in page in the app's voice (tutoiement), like every other page. */
 export class FonteLogin extends Login {
     getHeading(): string {
         return this.isUndertakingMultiFactorAuthentication() ? super.getHeading() : 'Content de te revoir';
+    }
+}
+
+/** « Renvoyer l'e-mail » when the mail server fails: says so, and who can confirm the address instead. */
+export class FonteEmailVerification extends EmailVerificationPrompt {
+    async mountAction(name: string): Promise<void> {
+        try {
+            await super.mountAction(name);
+        } catch (error) {
+            if (error instanceof WireError) throw error;
+            console.error('E-mail de confirmation non envoyé :', error);
+            Notification.make().danger().title('L\'e-mail n\'est pas parti').body('L\'envoi est en panne. L\'administrateur du site peut confirmer ton adresse à la main.').send();
+        }
     }
 }
 
@@ -17,7 +31,7 @@ const COPY: [new (...args: any[]) => unknown, Copy][] = [
     [Register, { title: 'Note chaque série, vois chaque progrès', text: 'Programmes, charges à viser, suivi du corps et de la nutrition, du premier entraînement aux années de salle. Gratuit et sans publicité.', icon: 'o-user-plus' }],
     [RequestPasswordReset, { title: 'Ça arrive à tout le monde', text: 'Indique ton adresse : tu reçois un lien pour choisir un nouveau mot de passe.', icon: 'o-key' }],
     [ResetPassword, { title: 'Un nouveau mot de passe, et on y retourne', text: 'Au moins 8 caractères. Tes séances t\'attendent.', icon: 'o-lock-closed' }],
-    [EmailVerificationPrompt, { title: 'Plus qu\'une étape', text: 'Ouvre le lien reçu par e-mail pour confirmer ton adresse et commencer.', icon: 'o-envelope' }],
+    [EmailVerificationPrompt, { title: 'Plus qu\'une étape', text: 'Ouvre le lien reçu par e-mail pour confirmer ton adresse et commencer. Rien reçu ? L\'administrateur du site peut la confirmer pour toi.', icon: 'o-envelope' }],
 ];
 
 /** The text of the sign-in page being displayed, or null on any other page of the simple layout. */

@@ -11,10 +11,10 @@ import { migrate } from './database.ts';
 import { scheduleWeeklyReviews } from './weekly.ts';
 import { loadSettings, userOfCalendarToken } from './settings.ts';
 import { legalPage, privacyPage, termsPage } from './legal.ts';
+import { sharedRoutinePage } from './sharedRoutine.ts';
 import { calendarFeed } from './calendar.ts';
 import { withUser } from './context.ts';
 import { api } from './api.ts';
-import { fitnessParkApi } from './fitnesspark.ts';
 import { iosApi, iosConnect } from './ios.ts';
 import { userMiddleware } from './tokens.ts';
 import { avatars, avatarVisible, publicProfilePage } from './publicProfile.ts';
@@ -50,7 +50,6 @@ const panels = await discoverPanels(new URL('./panels/', import.meta.url));
 app.use(userMiddleware(async (req) => (panels[0] ? panels[0].user(req) : null)));
 // The iPhone app: sign-in (/ios/connexion gives a token to the app) and its JSON API (sync, coach, nutrition, reviews).
 if (panels[0]) app.use(iosConnect(panels[0]));
-app.use('/api/ios/fitnesspark', fitnessParkApi);
 app.use('/api/ios', iosApi);
 // JSON endpoints for the phone (offline workout, notifications, exports).
 app.use('/api', api);
@@ -75,6 +74,8 @@ app.get('/calendar/:file', async (req, res) => {
     const feed = await withUser(userId, async () => { await loadSettings(userId); return calendarFeed(appUrl); });
     res.set('Content-Type', 'text/calendar; charset=utf-8').set('Cache-Control', 'no-cache').send(feed);
 });
+// A session template shared from the iPhone app: its content is after the « # », so it never reaches the server.
+app.get('/partage', (_req, res) => { res.type('html').send(sharedRoutinePage()); });
 // Legal notice, privacy policy and terms of use: public, linked from the sign-in pages and Réglages.
 app.get('/confidentialite', (_req, res) => { res.type('html').send(privacyPage()); });
 app.get('/mentions-legales', (_req, res) => { res.type('html').send(legalPage()); });

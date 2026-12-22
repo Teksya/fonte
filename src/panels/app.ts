@@ -4,7 +4,7 @@ import { Color } from '@navette-js/support';
 import { Select } from '@navette-js/forms';
 import { db } from '../database.ts';
 import { appMailer } from '../mail.ts';
-import { authAside, authFooter, authIcon, FonteLogin } from '../auth.ts';
+import { authAside, authFooter, authIcon, FonteEmailVerification, FonteLogin } from '../auth.ts';
 // Navette's notifications written in English in its code, put in French.
 import '../notificationsFr.ts';
 import { notificationStore } from '../aiAccess.ts';
@@ -32,9 +32,9 @@ export default Panel.make()
     .login(FonteLogin)
     .registration(FonteRegister)
     .passwordReset()
-    // A new account confirms its email address before using the app (link sent by email).
-    // SKIP_EMAIL_VERIFICATION=1 makes it not required (test servers with no SMTP): accounts work right after sign-up.
-    .emailVerification(undefined, process.env.SKIP_EMAIL_VERIFICATION !== '1')
+    // A new account confirms its email address before using the app: by the link sent to it, or by an administrator who
+    // confirms it from the Comptes page (src/adminAccounts.ts).
+    .emailVerification(FonteEmailVerification)
     // Profile page in the full layout (sections, with the navigation).
     .profile(EditProfile, false)
     // Two-factor authentication, set up by each user on their profile: an authenticator app (with recovery codes), a code by email or a security key.

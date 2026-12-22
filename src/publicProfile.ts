@@ -160,7 +160,7 @@ const appUrl = () => (process.env.APP_URL ?? '').replace(/\/$/, '');
 /** The public page of a pseudo, or null when there is none or it is not public. */
 export async function publicProfilePage(slug: string): Promise<string | null> {
     const userId = await userOfSlug(slug);
-    if (userId === null) return null;
+    if (userId === null || (await db('users').where('id', userId).first('suspended_at'))?.suspended_at) return null;
     const data = await publicProfileData(userId);
     const { profile } = data;
     if (!profile.enabled) return null;

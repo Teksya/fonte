@@ -27,8 +27,7 @@ test('the users list shows the users, and searches them', async () => {
         .searchTable('Grace')
         .assertCanSeeTableRecords([grace])
         .assertCanNotSeeTableRecords([adminId])
-        // The resource's policy forbids creating users here.
-        .assertActionHidden('create');
+        .assertActionVisible('create');
 });
 
 test('a user\'s role can be changed', async () => {
