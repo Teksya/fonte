@@ -18,6 +18,7 @@ import { api } from './api.ts';
 import { iosApi, iosConnect } from './ios.ts';
 import { userMiddleware } from './tokens.ts';
 import { avatars, avatarVisible, publicProfilePage } from './publicProfile.ts';
+import { reportRoutes } from './reports.ts';
 
 const key = process.env.APP_KEY;
 if (!key) throw new Error('APP_KEY is missing: start the server with `npm run dev` (it reads .env), or copy .env.example to .env and set APP_KEY.');
@@ -53,6 +54,8 @@ if (panels[0]) app.use(iosConnect(panels[0]));
 app.use('/api/ios', iosApi);
 // JSON endpoints for the phone (offline workout, notifications, exports).
 app.use('/api', api);
+// Reports of a public profile, sent from its page without an account (src/reports.ts).
+app.use(reportRoutes);
 for (const panel of panels) {
     app.use(panelRouter(panel, new WireRuntime({ key, uploads: new UploadStore('storage/tmp', key) })));
 }

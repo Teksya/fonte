@@ -17,6 +17,7 @@ import { getNutritionPrefs, setNutritionPrefs, type NutritionPrefs } from './nut
 import { estimateMeal, estimateMealPhoto, mealPhoto, UnreadablePhotoError, type EstimateItem } from './nutritionAi.ts';
 import { today } from './protein.ts';
 import { AiLimitError, aiUsageToday, assertAiAllowed, limits } from './quota.ts';
+import { COACH_REASONS, reportCoachMessage, reportedCoachMessages } from './reports.ts';
 import { parseReview, reviewMarkdown, workoutFacts } from './review.ts';
 import { SUGGESTIONS } from './schemas/components/ChatThread.ts';
 import { isAiAllowed, isAiEnabled, setAiEnabled } from './settings.ts';
@@ -173,6 +174,7 @@ async function coachMessages(ids?: number[]) {
     const actionQuery = mine('coach_actions').whereNotNull('message_id').select('id', 'message_id');
     if (ids) actionQuery.whereIn('message_id', ids);
     const actionRows: Row[] = await actionQuery;
+    const reported = await reportedCoachMessages();
     const byMessage = new Map<number, ReturnType<typeof actionDto>[]>();
     for (const action of await actionsOf(actionRows.map((row) => row.id))) {
         const messageId = actionRows.find((row) => row.id === action.id)!.message_id;
@@ -181,7 +183,7 @@ async function coachMessages(ids?: number[]) {
     return rows.map((row) => {
         let did: string[] = [];
         try { did = row.events ? JSON.parse(row.events) : []; } catch { /* none */ }
-        return { id: row.id, role: row.role === 'user' ? 'user' : 'assistant', text: row.content, createdAt: isoTime(row.created_at), actions: byMessage.get(row.id) ?? [], did };
+        return { id: row.id, role: row.role === 'user' ? 'user' : 'assistant', text: row.content, createdAt: isoTime(row.created_at), actions: byMessage.get(row.id) ?? [], did, reported: reported.has(Number(row.id)) };
     });
 }
 
@@ -237,6 +239,16 @@ for (const decision of ['confirm', 'cancel'] as const) {
         res.json({ ok: outcome.status === (decision === 'confirm' ? 'done' : 'cancelled'), status: outcome.status, message: outcome.result, action: action ? actionDto(action) : null });
     }));
 }
+
+/** Reports an answer of the coach (src/reports.ts): open to every account, even with the AI switched off since. */
+iosApi.post('/coach/messages/:id/report', route(async (req, res) => {
+    const reason = req.body?.reason ?? 'autre';
+    const text = req.body?.text ?? null;
+    if (typeof reason !== 'string' || !Object.hasOwn(COACH_REASONS, reason)) { fail(res, 422, `Motif inconnu : ${Object.keys(COACH_REASONS).join(', ')}.`); return; }
+    if (text !== null && typeof text !== 'string') { fail(res, 422, 'text doit être un texte.'); return; }
+    if (!(await reportCoachMessage(Number(req.params.id), reason as keyof typeof COACH_REASONS, text))) { fail(res, 404, 'Message introuvable.'); return; }
+    res.json({ ok: true });
+}));
 
 // ---------- Nutrition ----------
 

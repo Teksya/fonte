@@ -180,7 +180,7 @@ test('coach, meal plan and reviews: what the app reads', async () => {
     await db('coach_profile').insert({ user_id: user, key: 'objectif', value: 'force', updated_at: '2026-12-14 08:00:00' });
     const coach = await (await call('/api/ios/coach', { token })).json();
     assert.equal(coach.enabled, true);
-    assert.deepEqual(coach.messages, [{ id: messageId, role: 'assistant', text: '**Prêt.**', createdAt: '2026-12-14T08:00:00Z', did: ['Profil mis à jour'],
+    assert.deepEqual(coach.messages, [{ id: messageId, role: 'assistant', text: '**Prêt.**', createdAt: '2026-12-14T08:00:00Z', did: ['Profil mis à jour'], reported: false,
         actions: [{ id: actionId, label: 'Archivage (réversible)', summary: 'Archiver des séances types : Push.', status: 'pending', result: null, danger: false, added: false, confirmLabel: 'Confirmer' }] }]);
     assert.equal(coach.profile, 'objectif : force');
 
@@ -205,6 +205,48 @@ test('coach, meal plan and reviews: what the app reads', async () => {
     assert.equal(weekly.createdAt, '2026-12-13T18:00:00Z');
     assert.equal(weekly.review.headline, 'Bonne semaine');
     assert.match(weekly.text, /\*\*En progrès\*\* · Bonne semaine/);
+});
+
+test('POST /api/ios/coach/messages/:id/report: only an answer of the coach to this account, once', async () => {
+    const [answer] = await db('coach_messages').insert({ user_id: user, role: 'assistant', content: 'Fais 10 séries de 50.', created_at: '2026-12-15 08:00:00' });
+    const [question] = await db('coach_messages').insert({ user_id: user, role: 'user', content: 'Salut', created_at: '2026-12-15 07:59:00' });
+    const [theirs] = await db('coach_messages').insert({ user_id: other, role: 'assistant', content: 'Réponse de Zoé', created_at: '2026-12-15 08:00:00' });
+    const report = (id: number | string, body: unknown = {}) => call(`/api/ios/coach/messages/${id}/report`, { method: 'POST', token, body });
+
+    for (const id of [theirs, question, 99999, 'abc']) {
+        const refused = await report(id);
+        assert.equal(refused.status, 404, `message ${id}`);
+        assert.deepEqual(await refused.json(), { error: 'Message introuvable.' });
+    }
+    const unknown = await report(answer, { reason: 'toString' });
+    assert.equal(unknown.status, 422);
+    assert.match((await unknown.json()).error, /Motif inconnu : choquant, dangereux, autre/);
+    assert.equal((await report(answer, { text: 42 })).status, 422);
+    assert.equal((await db('reports')).length, 0);
+
+    const sent = await report(answer, { reason: 'dangereux', text: 'Beaucoup trop de volume. '.repeat(40) });
+    assert.equal(sent.status, 200);
+    assert.deepEqual(await sent.json(), { ok: true });
+    const [row] = await db('reports');
+    assert.equal(row.kind, 'coach');
+    assert.equal(row.target_user_id, user);
+    assert.equal(row.reporter_user_id, user);
+    assert.equal(row.target, String(answer));
+    assert.equal(row.reason, 'dangereux');
+    assert.equal(row.text.length, 500, 'text cut at 500 characters');
+    assert.equal(row.snapshot, 'Fais 10 séries de 50.', 'a copy of the answer');
+    assert.equal(row.status, 'open');
+
+    // Again, without a reason: no second report while the first is open.
+    assert.deepEqual(await (await report(answer)).json(), { ok: true });
+    assert.equal((await db('reports')).length, 1);
+    const coach = await (await call('/api/ios/coach', { token })).json();
+    assert.equal(coach.messages.find((m: any) => m.id === answer).reported, true);
+    assert.equal(coach.messages.find((m: any) => m.id === question).reported, false);
+    // Kept after the conversation is cleared.
+    await db('coach_messages').whereIn('id', [answer, question, theirs]).delete();
+    assert.equal((await db('reports')).length, 1);
+    await db('reports').delete();
 });
 
 test('DELETE /api/ios/token signs the phone out', async () => {

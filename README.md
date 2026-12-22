@@ -136,7 +136,8 @@ Les variables de `.env` :
 2. **Les sauvegardes** : la copie quotidienne est sur le même disque que la base. Copie `database/backups/` ailleurs, régulièrement.
 3. **Le coach IA** : un nouveau compte n'y a pas accès. Il le demande depuis Réglages ; l'administrateur reçoit une notification et l'ouvre dans « Comptes », colonne « Coach IA ».
 4. **Les comptes** : l'administrateur gère tout depuis Réglages › « Comptes », sans e-mail ni réglage dans `.env`. Il y crée un compte avec son mot de passe, change un mot de passe, confirme une adresse quand l'e-mail n'arrive pas, retire une double authentification perdue, suspend, réactive ou supprime un compte.
-5. **Les pages légales** : relire `/mentions-legales`, `/confidentialite` et `/conditions` après chaque changement d'hébergeur, de service d'e-mails ou de fonctionnalité qui touche aux données.
+5. **Les signalements** : un profil public se signale depuis sa page, une réponse du coach depuis le chat (site et iPhone). L'administrateur reçoit une notification et le traite dans « Signalements » (masquer le profil, ou marquer comme traité) : les conditions d'utilisation promettent une réponse sous 24 heures.
+6. **Les pages légales** : relire `/mentions-legales`, `/confidentialite` et `/conditions` après chaque changement d'hébergeur, de service d'e-mails ou de fonctionnalité qui touche aux données.
 
 ## 🗂️ Structure du projet
 
