@@ -151,6 +151,15 @@ test('a sync with nothing new returns nothing; a change on the site comes back, 
     assert.equal(row.weight_kg, 79.5);
     assert.equal(row.date, '2026-12-11');
     assert.deepEqual(newer.body_metrics.map((m) => m.weight_kg), [79.5], 'sent back as stored');
+
+    // Measurements go both ways; an app that sends none leaves the site's alone.
+    const measured = await phoneSync({ body_metrics: [{ uuid: metric, date: '2026-12-11', weight_kg: 79.5, measurements: { arm_cm: 38.5, chest_cm: 104 }, updated_at: phoneDate(Date.now() + 1000) }] });
+    assert.equal(measured.body_metrics[0].measurements.arm_cm, 38.5);
+    assert.equal(measured.body_metrics[0].measurements.calf_cm, null);
+    await phoneSync({ body_metrics: [{ uuid: metric, date: '2026-12-11', weight_kg: 79, updated_at: phoneDate(Date.now() + 2000) }] });
+    const kept = await as(() => mine('body_metrics').where('uuid', metric.toLowerCase()).first());
+    assert.equal(kept.weight_kg, 79);
+    assert.equal(kept.chest_cm, 104);
 });
 
 test('a workout edited on the phone keeps the sets the site knows, drops the removed ones', async () => {

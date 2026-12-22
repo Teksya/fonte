@@ -131,7 +131,7 @@ Une seule requête : le téléphone envoie ce qui a changé chez lui depuis son 
     }
   ],
   "body_metrics": [
-    { "uuid": "C56A4180-65AA-42EC-A945-5FD21DEC0538", "date": "2026-12-14", "weight_kg": 80.4, "waist_cm": null, "body_fat": null, "notes": null, "updated_at": "2026-12-14T07:02:00.000" }
+    { "uuid": "C56A4180-65AA-42EC-A945-5FD21DEC0538", "date": "2026-12-14", "weight_kg": 80.4, "waist_cm": null, "body_fat": null, "notes": null, "measurements": { "neck_cm": null, "shoulders_cm": null, "chest_cm": 104, "arm_cm": 38.5, "forearm_cm": null, "hips_cm": null, "thigh_cm": null, "calf_cm": null }, "updated_at": "2026-12-14T07:02:00.000" }
   ],
   "food_entries": [
     { "uuid": "7C9E6679-7425-40DE-944B-E07FC1F90AE7", "date": "2026-12-14", "meal": "diner", "label": "Riz blanc, cuit, 200 g", "kcal": 260, "protein": 5.4, "carbs": 56, "fat": 0.6, "created_at": "2026-12-14T19:10:00.000", "updated_at": "2026-12-14T19:10:00.000" }
@@ -150,6 +150,7 @@ Une seule requête : le téléphone envoie ce qui a changé chez lui depuis son 
 - `kind` de `deleted` : `exercise`, `routine`, `workout`, `body_metric`, `food_entry`, `my_food`. Pour `my_food`, `uuid` est l'uuid de la référence `mine:<uuid>`.
 - `type` d'une série : `normal`, `warmup`, `drop`, `failure`. `position` d'une série : son rang dans l'exercice (0, 1, 2…). Seules les séries faites sont envoyées.
 - `meal` : `petit_dejeuner`, `dejeuner`, `collation`, `diner` ou `null`.
+- `measurements` d'une mesure : les mensurations en cm (cou, épaules, poitrine, bras contracté, avant-bras, hanches, cuisse, mollet), `null` pour celles qui ne sont pas prises ; le tour de taille reste `waist_cm`. Une mesure envoyée sans `measurements` (ancienne version de l'app) garde les mensurations du site.
 - Seules les séances terminées sont envoyées (`ended_at` présent ; absent, la séance est enregistrée avec `ended_at = started_at`).
 
 **Réponse** `200` :
@@ -216,7 +217,7 @@ Une seule requête : le téléphone envoie ce qui a changé chez lui depuis son 
     }
   ],
   "body_metrics": [
-    { "uuid": "c56a4180-65aa-42ec-a945-5fd21dec0538", "date": "2026-12-14", "weight_kg": 80.4, "waist_cm": null, "body_fat": null, "notes": null, "updated_at": "2026-12-14T07:02:00Z" }
+    { "uuid": "c56a4180-65aa-42ec-a945-5fd21dec0538", "date": "2026-12-14", "weight_kg": 80.4, "waist_cm": null, "body_fat": null, "notes": null, "measurements": { "neck_cm": null, "shoulders_cm": null, "chest_cm": 104, "arm_cm": 38.5, "forearm_cm": null, "hips_cm": null, "thigh_cm": null, "calf_cm": null }, "updated_at": "2026-12-14T07:02:00Z" }
   ],
   "food_entries": [
     { "uuid": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "date": "2026-12-14", "meal": "diner", "label": "Riz blanc, cuit, 200 g", "kcal": 260, "protein": 5.4, "carbs": 56, "fat": 0.6, "created_at": "2026-12-14T19:10:00Z", "updated_at": "2026-12-14T19:10:00Z" }
@@ -397,6 +398,8 @@ Pas de corps. Réponse :
 
 Corps `{ "text": "une assiette de pâtes bolognaise et un yaourt" }` (600 caractères au plus ; vide : `422` `"Décris ce que tu as mangé."`). Rien n'est noté sur le site : le téléphone note les lignes dans son journal, elles partent avec la synchro.
 
+Ou une photo du repas : `{ "image": "<JPEG en base64>", "imageType": "image/jpeg", "text": "sans la sauce" }`. `imageType` : `image/jpeg` (par défaut), `image/png` ou `image/webp` ; 5 Mo au plus une fois décodée (sinon `413` `"Photo trop lourde (5 Mo au plus)."`), base64 invalide : `422` `"Photo illisible."`. `text` est alors une précision facultative, qui prime sur la photo. Côté IA : seulement ce qui est visible, portions jugées sur les repères de la photo (assiette, couverts, verre), matières grasses de cuisson et sauces ajoutées à part ; les chiffres viennent toujours de la table. Photo sans nourriture ou trop floue : `422` avec la raison donnée par l'IA. Envoyer une photo d'au plus 1 600 px de côté : plus grand n'aide pas l'IA.
+
 ```json
 {
   "label": "Pâtes bolognaise et yaourt",
@@ -413,7 +416,8 @@ Corps `{ "text": "une assiette de pâtes bolognaise et un yaourt" }` (600 caract
 - `label` (de l'item) : le nom dans la table ; `food` : l'aliment tel que décrit ; `logLabel` : la ligne que le site écrit dans le journal pour cet aliment.
 - `source` : `ciqual` (table Ciqual), `mine` (aliment perso), `recipe` (recette du site), `estimate` (rien trouvé : valeurs estimées par l'IA).
 - `foodRef` : `ciqual:<code>`, `mine:<UUID>` (l'uuid de l'aliment perso, en majuscules comme les références du téléphone), `null` pour une recette ou une estimation.
-- `kcal` entier, macros à 0,1 g. `note` : une phrase si une quantité est très incertaine, sinon `null`.
+- `confidence` : `haute`, `moyenne` (quantité approximative) ou `basse` (aliment ou quantité devinés) : à faire vérifier.
+- `kcal` entier, macros à 0,1 g. `note` : une phrase si une quantité est très incertaine, sinon `null` (avec une photo : toujours une phrase sur ce qu'il faut vérifier).
 - Erreurs : portes IA (`nutrition`), `422` `"L'IA n'a reconnu aucun aliment."` ou `"L'IA a renvoyé une réponse illisible."`, `500` `"L'IA n'a pas pu estimer ce repas. Réessaie dans un instant."`.
 
 #### `GET /api/ios/meal-plan`

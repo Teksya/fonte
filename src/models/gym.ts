@@ -122,6 +122,14 @@ export class BodyMetric extends Timestamped {
     declare weight_kg: number | null;
     declare waist_cm: number | null;
     declare body_fat: number | null;
+    declare neck_cm: number | null;
+    declare shoulders_cm: number | null;
+    declare chest_cm: number | null;
+    declare arm_cm: number | null;
+    declare forearm_cm: number | null;
+    declare hips_cm: number | null;
+    declare thigh_cm: number | null;
+    declare calf_cm: number | null;
     declare photo: string | null;
     declare notes: string | null;
 }

@@ -14,7 +14,7 @@ import { Diet, FoodBudget, Meal } from './enums.ts';
 import { iosAccount } from './iosAccount.ts';
 import { clearPlanJob, lastMealPlan, planDayTitle, planJob, savePlan, startMealPlan, type MealPlan } from './mealPlan.ts';
 import { getNutritionPrefs, setNutritionPrefs, type NutritionPrefs } from './nutrition.ts';
-import { estimateMeal, type EstimateItem } from './nutritionAi.ts';
+import { estimateMeal, estimateMealPhoto, mealPhoto, UnreadablePhotoError, type EstimateItem } from './nutritionAi.ts';
 import { today } from './protein.ts';
 import { AiLimitError, aiUsageToday, assertAiAllowed, limits } from './quota.ts';
 import { parseReview, reviewMarkdown, workoutFacts } from './review.ts';
@@ -253,17 +253,20 @@ async function phoneRefs(): Promise<(ref: string | null) => string | null> {
 
 const itemDto = (item: EstimateItem, ref: (ref: string | null) => string | null) => ({
     label: item.name, food: item.food, grams: item.grams, kcal: item.kcal, protein: item.protein, carbs: item.carbs, fat: item.fat,
-    foodRef: ref(item.ref), source: item.source,
+    foodRef: ref(item.ref), source: item.source, confidence: item.confidence,
     // The line the web writes in the food log for this item.
     logLabel: `${item.name}, ${Math.round(item.grams)} g`.slice(0, 120),
 });
 
 iosApi.post('/nutrition/estimate', route(async (req, res) => {
     const text = String(req.body?.text ?? '').trim().slice(0, 600);
-    if (!text) { fail(res, 422, 'Décris ce que tu as mangé.'); return; }
+    let photo: ReturnType<typeof mealPhoto> = null;
+    try { photo = req.body?.image ? mealPhoto(req.body.image, req.body?.imageType) : null; } catch (error) { fail(res, 413, (error as Error).message); return; }
+    if (req.body?.image && !photo) { fail(res, 422, 'Photo illisible.'); return; }
+    if (!text && !photo) { fail(res, 422, 'Décris ce que tu as mangé.'); return; }
     if (!gate(res)) return;
     try {
-        const estimate = await estimateMeal(text);
+        const estimate = photo ? await estimateMealPhoto(photo, text) : await estimateMeal(text);
         const ref = await phoneRefs();
         res.json({
             label: estimate.label,
@@ -272,6 +275,7 @@ iosApi.post('/nutrition/estimate', route(async (req, res) => {
             note: estimate.note,
         });
     } catch (error) {
+        if (error instanceof UnreadablePhotoError) { fail(res, 422, error.message.slice(0, 200)); return; }
         aiFailure(res, error, 'L\'IA n\'a pas pu estimer ce repas. Réessaie dans un instant.', ['L\'IA n\'a reconnu aucun aliment.', 'L\'IA a renvoyé une réponse illisible.']);
     }
 }));

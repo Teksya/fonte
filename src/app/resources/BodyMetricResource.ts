@@ -46,6 +46,9 @@ export class BodyMetricResource extends Resource {
             TextInput.make('weight_kg').label('Poids').numeric().step(0.1).suffix('kg'),
             TextInput.make('waist_cm').label('Tour de taille').numeric().step(0.5).suffix('cm'),
             TextInput.make('body_fat').label('Masse grasse').numeric().step(0.1).suffix('%'),
+            ...([['neck_cm', 'Cou'], ['shoulders_cm', 'Épaules'], ['chest_cm', 'Poitrine'], ['arm_cm', 'Bras (contracté)'], ['forearm_cm', 'Avant-bras'],
+                ['hips_cm', 'Hanches'], ['thigh_cm', 'Cuisse'], ['calf_cm', 'Mollet']] as const)
+                .map(([column, label]) => TextInput.make(column).label(label).numeric().step(0.5).suffix('cm')),
             FileUpload.make('photo').label('Photo de progression').image().storage(photos).maxSize(10240).columnSpanFull()
                 .helperText('Privée : toi seul peux la voir. Même lumière et même pose à chaque fois pour bien comparer.'),
             Textarea.make('notes').label('Notes').rows(2).columnSpanFull(),
